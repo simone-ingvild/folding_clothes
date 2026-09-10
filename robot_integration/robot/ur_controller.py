@@ -1,11 +1,11 @@
-from typing import Optional
+import rtde_receive
 
 
 class URController:
     """
-    Interface for communication with a Universal Robots manipulator.
+    Read-only interface for communication with a Universal Robots manipulator.
 
-    Pose convention:
+    TCP pose convention:
         [x, y, z, rx, ry, rz]
 
     Position:
@@ -17,81 +17,49 @@ class URController:
 
     def __init__(self, robot_ip: str):
         self.robot_ip = robot_ip
-
-        self.receive_interface: Optional[object] = None
-        self.control_interface: Optional[object] = None
-
+        self.receive_interface = None
         self.connected = False
 
     def connect(self) -> None:
-        """
-        Establish communication with the UR controller.
+        """Establish a read-only RTDE connection to the UR."""
+        if self.connected:
+            return
 
-        RTDE interfaces will be initialized here once the
-        physical robot connection is available.
-        """
-        raise NotImplementedError(
-            "Robot connection has not been configured yet."
-        )
+        try:
+            self.receive_interface = rtde_receive.RTDEReceiveInterface(
+                self.robot_ip
+            )
+            self.connected = True
+
+        except Exception as exc:
+            self.receive_interface = None
+            self.connected = False
+
+            raise ConnectionError(
+                f"Could not connect to UR robot at {self.robot_ip}"
+            ) from exc
 
     def disconnect(self) -> None:
-        """
-        Close communication with the robot.
-        """
+        """Close the RTDE connection."""
+        if self.receive_interface is not None:
+            self.receive_interface.disconnect()
+
         self.receive_interface = None
-        self.control_interface = None
         self.connected = False
 
     def get_tcp_pose(self) -> list[float]:
         """
-        Return the current TCP pose:
-
-            [x, y, z, rx, ry, rz]
+        Return current TCP pose:
+        [x, y, z, rx, ry, rz]
         """
         self._require_connection()
-
-        raise NotImplementedError
+        return self.receive_interface.getActualTCPPose()
 
     def get_joint_positions(self) -> list[float]:
-        """
-        Return the current six joint positions in radians.
-        """
+        """Return the six current joint positions in radians."""
         self._require_connection()
-
-        raise NotImplementedError
-
-    def move_tcp(
-        self,
-        pose: list[float],
-        speed: float = 0.05,
-        acceleration: float = 0.1,
-    ) -> None:
-        """
-        Move the TCP to an absolute Cartesian pose.
-
-        Motion is intentionally disabled until tested
-        on the physical robot.
-        """
-        self._validate_pose(pose)
-        self._require_connection()
-
-        raise NotImplementedError
-
-    def stop(self) -> None:
-        """
-        Stop commanded robot motion.
-        """
-        self._require_connection()
-
-        raise NotImplementedError
+        return self.receive_interface.getActualQ()
 
     def _require_connection(self) -> None:
-        if not self.connected:
+        if not self.connected or self.receive_interface is None:
             raise RuntimeError("Robot is not connected.")
-
-    @staticmethod
-    def _validate_pose(pose: list[float]) -> None:
-        if len(pose) != 6:
-            raise ValueError(
-                "UR pose must contain [x, y, z, rx, ry, rz]."
-            )
