@@ -5,7 +5,7 @@ from robot_integration.robot.ur_controller import URController
 from robot_integration.robot.gripper_controller import GripperController
 
 
-ROBOT_IP = "192.168.1.100"
+ROBOT_IP = "192.168.1.101"
 
 
 class RobotIntegrationNode(Node):

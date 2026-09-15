@@ -19,7 +19,8 @@ setup(
     license='Apache-2.0',
     entry_points={
         'console_scripts': [
-            'robot_node = robot_integration.main:main',
+        'robot_node = robot_integration.main:main',
+        'move_test = robot_integration.robot.move_test:main',
         ],
     },
 )
