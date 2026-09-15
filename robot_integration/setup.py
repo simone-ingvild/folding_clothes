@@ -18,10 +18,11 @@ setup(
     description='ROS 2 interface for the UR5e robot and gripper.',
     license='Apache-2.0',
     entry_points={
-        'console_scripts': [
-        'robot_node = robot_integration.main:main',
+    'console_scripts': [
         'move_test = robot_integration.robot.move_test:main',
+        'gripper_test = robot_integration.robot.gripper_test:main',
         ],
     },
+
 )
 
