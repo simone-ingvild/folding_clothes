@@ -26,6 +26,8 @@ setup(
         'console_scripts': [
             'move_test = robot_integration.robot.move_test:main',
             'gripper_test = robot_integration.robot.gripper_test:main',
+            'moveit_test = robot_integration.robot.moveit_test:main',
         ],
     },
+    
 )
