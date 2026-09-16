@@ -1,20 +1,31 @@
 <?xml version="1.0"?>
 <package format="3">
+
   <name>robot_integration</name>
   <version>0.0.1</version>
-  <description>ROS 2 interface for the UR5e robot and gripper.</description>
+
+  <description>
+    ROS 2 interface for the UR5e robot and OnRobot 2FG7 gripper.
+  </description>
 
   <maintainer email="your@email.com">Rikke</maintainer>
+
   <license>Apache-2.0</license>
 
+  <!-- ROS 2 -->
   <depend>rclpy</depend>
+
+  <!-- UR5e -->
   <depend>sensor_msgs</depend>
-  <depend>geometry_msgs</depend>
-  <depend>control_msgs</depend>
   <depend>trajectory_msgs</depend>
+  <depend>control_msgs</depend>
+  <depend>geometry_msgs</depend>
+
+  <!-- OnRobot 2FG7 -->
+  <depend>onrobot_2fg7_interfaces</depend>
 
   <export>
     <build_type>ament_python</build_type>
   </export>
-</package>
 
+</package>

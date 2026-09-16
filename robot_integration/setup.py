@@ -7,9 +7,14 @@ setup(
     version='0.0.1',
     packages=find_packages(),
     data_files=[
-        ('share/ament_index/resource_index/packages',
-         ['resource/' + package_name]),
-        ('share/' + package_name, ['package.xml']),
+        (
+            'share/ament_index/resource_index/packages',
+            ['resource/' + package_name]
+        ),
+        (
+            'share/' + package_name,
+            ['package.xml']
+        ),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -18,11 +23,9 @@ setup(
     description='ROS 2 interface for the UR5e robot and gripper.',
     license='Apache-2.0',
     entry_points={
-    'console_scripts': [
-        'move_test = robot_integration.robot.move_test:main',
-        'gripper_test = robot_integration.robot.gripper_test:main',
+        'console_scripts': [
+            'move_test = robot_integration.robot.move_test:main',
+            'gripper_test = robot_integration.robot.gripper_test:main',
         ],
     },
-
 )
-
