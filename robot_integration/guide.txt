@@ -1,0 +1,626 @@
+Selvfølgelig — her er den samlet som en **ren `.txt`-guide**, så du kan kopiere den direkte ind i Notepad.
+
+# UR5e + OnRobot 2FG7 + ROS 2 Lyrical
+
+STEP-BY-STEP SETUP OG AKTUELLE KOMMANDOER
+
+## SYSTEM
+
+Windows 11
+WSL2
+Ubuntu 26.04 LTS
+ROS 2 Lyrical
+
+ROS 2 workspace:
+~/ros2_ws
+
+Projekt:
+~/ros2_ws/src/folding_clothes
+
+Robot package:
+~/ros2_ws/src/folding_clothes/robot_integration
+
+UR5e IP:
+192.168.1.101
+
+Windows / Reverse IP:
+192.168.1.100
+
+RViz er slået fra, da RViz giver GLX/rendering-problemer i WSL.
+
+1. START ROS 2
+   ==============
+
+I en ny WSL-terminal:
+
+source /opt/ros/lyrical/setup.bash
+
+source ~/ros2_ws/install/setup.bash
+
+2. START UR5e DRIVEREN
+   ======================
+
+Kør dette i Terminal 1:
+
+source /opt/ros/lyrical/setup.bash
+
+ros2 launch ur_robot_driver ur_control.launch.py 
+ur_type:=ur5e 
+robot_ip:=192.168.1.101 
+reverse_ip:=192.168.1.100 
+launch_rviz:=false
+
+Lad terminalen køre.
+
+På Teach Pendant skal robotten være sat til External Control.
+
+External Control:
+Host IP: 192.168.1.100
+Port: 50002
+
+3. TEST UR5e FORBINDELSEN
+   =========================
+
+I en anden terminal:
+
+source /opt/ros/lyrical/setup.bash
+
+source ~/ros2_ws/install/setup.bash
+
+Tjek joint states:
+
+ros2 topic echo /joint_states --once
+
+Tjek trajectory controller:
+
+ros2 topic list | grep trajectory
+
+Vores controller bruger:
+
+/joint_trajectory_controller/joint_trajectory
+
+4. START ONROBOT 2FG7 STATUS
+   ============================
+
+Kør i Terminal 2:
+
+source /opt/ros/lyrical/setup.bash
+
+source ~/ros2_ws/install/setup.bash
+
+ros2 run onrobot_2fg7 status --ros-args -p ip:=192.168.1.101
+
+Lad terminalen køre.
+
+Tjek status fra en anden terminal:
+
+ros2 topic echo /onrobot_2fg7_status --once
+
+Status indeholder bl.a.:
+
+busy
+grip_detected
+force
+external_width
+min_external_width
+max_external_width
+
+5. START ONROBOT 2FG7 GRIP SERVICE
+   ===================================
+
+Kør i Terminal 3:
+
+source /opt/ros/lyrical/setup.bash
+
+source ~/ros2_ws/install/setup.bash
+
+ros2 run onrobot_2fg7 grip --ros-args -p ip:=192.168.1.101
+
+Lad terminalen køre.
+
+Tjek at service eksisterer:
+
+ros2 service list | grep grip
+
+Den vigtige service er:
+
+/grip
+
+6. DIREKTE KONTROL AF GRIPPEREN
+   ===============================
+
+Åbn til 71 mm:
+
+ros2 service call /grip onrobot_2fg7_interfaces/srv/Grip "{gap: 71.0}"
+
+Flyt til 60 mm:
+
+ros2 service call /grip onrobot_2fg7_interfaces/srv/Grip "{gap: 60.0}"
+
+Luk til 47 mm:
+
+ros2 service call /grip onrobot_2fg7_interfaces/srv/Grip "{gap: 47.0, force: 40, speed: 30}"
+
+Service-parametre:
+
+gap   = gripper width i mm
+force = kraft i Newton
+speed = hastighed i procent
+
+7. AKTUELLE GRIPPER-WIDTHS
+   ==========================
+
+Driveren rapporterer:
+
+Minimum external width:
+33 mm
+
+Maximum external width:
+71 mm
+
+I vores fysiske setup bruger vi:
+
+OPEN:
+71 mm
+
+CLOSED:
+47 mm
+
+VIGTIGT:
+
+33 mm er driverens minimum.
+Det betyder ikke nødvendigvis, at 33 mm er den korrekte fysiske lukkede position.
+
+Vi bruger derfor 47 mm som vores normale closed-position.
+
+8. BUILD AF VORES EGET ROS PACKAGE
+   ==================================
+
+Når Python-filer eller setup-filer ændres:
+
+cd ~/ros2_ws
+
+colcon build --packages-select robot_integration --symlink-install
+
+source ~/ros2_ws/install/setup.bash
+
+Tjek executables:
+
+ros2 pkg executables robot_integration
+
+Forventet:
+
+robot_integration gripper_test
+robot_integration move_test
+
+9. BEVÆG UR5e JOINTS
+   ====================
+
+Format:
+
+ros2 run robot_integration move_test <joint_name> <degrees>
+
+Bevægelsen er relativ til den aktuelle position.
+
+## WRIST 3
+
++10 grader:
+
+ros2 run robot_integration move_test wrist_3_joint 10
+
+-10 grader:
+
+ros2 run robot_integration move_test wrist_3_joint -10
+
+## WRIST 2
+
++10 grader:
+
+ros2 run robot_integration move_test wrist_2_joint 10
+
+-10 grader:
+
+ros2 run robot_integration move_test wrist_2_joint -10
+
+## WRIST 1
+
++10 grader:
+
+ros2 run robot_integration move_test wrist_1_joint 10
+
+-10 grader:
+
+ros2 run robot_integration move_test wrist_1_joint -10
+
+## ELBOW
+
++10 grader:
+
+ros2 run robot_integration move_test elbow_joint 10
+
+-10 grader:
+
+ros2 run robot_integration move_test elbow_joint -10
+
+## SHOULDER PAN
+
++10 grader:
+
+ros2 run robot_integration move_test shoulder_pan_joint 10
+
+-10 grader:
+
+ros2 run robot_integration move_test shoulder_pan_joint -10
+
+## SHOULDER LIFT
+
++10 grader:
+
+ros2 run robot_integration move_test shoulder_lift_joint 10
+
+-10 grader:
+
+ros2 run robot_integration move_test shoulder_lift_joint -10
+
+10. ALLE JOINT NAVNE
+    ====================
+
+shoulder_pan_joint
+shoulder_lift_joint
+elbow_joint
+wrist_1_joint
+wrist_2_joint
+wrist_3_joint
+
+Rækkefølge fra robotbasen mod hånden:
+
+shoulder
+↓
+elbow
+↓
+wrist 1
+↓
+wrist 2
+↓
+wrist 3
+
+11. GRIPPERCONTROLLEREN
+    =======================
+
+Vores Python-controller ligger her:
+
+~/ros2_ws/src/folding_clothes/robot_integration/robot_integration/robot/gripper_controller.py
+
+Den kan bruges med:
+
+gripper.open()
+
+gripper.close()
+
+gripper.grip(width_mm=60.0)
+
+Med parametre:
+
+gripper.open(speed=30)
+
+gripper.close(
+force_n=40,
+speed=30
+)
+
+gripper.grip(
+width_mm=60.0,
+force_n=40,
+speed=30
+)
+
+12. TEST VORES EGEN GRIPPER NODE
+    ================================
+
+Sørg først for at dette kører:
+
+ros2 run onrobot_2fg7 grip --ros-args -p ip:=192.168.1.101
+
+Derefter:
+
+source ~/ros2_ws/install/setup.bash
+
+ros2 run robot_integration gripper_test
+
+Den aktuelle test gør:
+
+1. Åbner til 71 mm
+
+2. Venter 2 sekunder
+
+3. Lukker til 47 mm
+
+4. Venter 2 sekunder
+
+5. Går til 60 mm
+
+6. VIGTIGT OM GRIPPER TIMING
+   =============================
+
+Man skal ikke sende flere gripper-kommandoer ekstremt hurtigt efter hinanden.
+
+Eksempel:
+
+open()
+close()
+grip()
+
+kan være et problem, fordi ROS-service-response status=0 betyder,
+at kommandoen er accepteret.
+
+Det betyder ikke nødvendigvis, at gripperens fysiske bevægelse
+allerede er færdig.
+
+Derfor bruger vores test:
+
+2 sekunders pause mellem kommandoerne.
+
+14. NORMAL OPSTART AF HELE SYSTEMET
+    ===================================
+
+BRUG 4 TERMINALER.
+
+## TERMINAL 1 - UR5e
+
+source /opt/ros/lyrical/setup.bash
+
+ros2 launch ur_robot_driver ur_control.launch.py 
+ur_type:=ur5e 
+robot_ip:=192.168.1.101 
+reverse_ip:=192.168.1.100 
+launch_rviz:=false
+
+## TERMINAL 2 - ONROBOT STATUS
+
+source /opt/ros/lyrical/setup.bash
+
+source ~/ros2_ws/install/setup.bash
+
+ros2 run onrobot_2fg7 status --ros-args -p ip:=192.168.1.101
+
+## TERMINAL 3 - ONROBOT GRIP
+
+source /opt/ros/lyrical/setup.bash
+
+source ~/ros2_ws/install/setup.bash
+
+ros2 run onrobot_2fg7 grip --ros-args -p ip:=192.168.1.101
+
+## TERMINAL 4 - VORES PROJEKT
+
+source /opt/ros/lyrical/setup.bash
+
+source ~/ros2_ws/install/setup.bash
+
+Derefter kan man fx køre:
+
+ros2 run robot_integration move_test wrist_3_joint 10
+
+eller:
+
+ros2 run robot_integration gripper_test
+
+15. NYTTIGE CHECK-KOMMANDOER
+    ============================
+
+Tjek UR5e joint states:
+
+ros2 topic echo /joint_states --once
+
+Tjek OnRobot status:
+
+ros2 topic echo /onrobot_2fg7_status --once
+
+Tjek gripper service:
+
+ros2 service list | grep grip
+
+Tjek vores ROS executables:
+
+ros2 pkg executables robot_integration
+
+Tjek OnRobot packages:
+
+ros2 pkg list | grep onrobot
+
+Tjek UR packages:
+
+ros2 pkg list | grep ur_
+
+16. FEJL: "No trajectory controller connected"
+    ==============================================
+
+Hvis du får:
+
+No trajectory controller connected.
+
+betyder det normalt, at UR-driveren/controlleren ikke kører.
+
+Start:
+
+source /opt/ros/lyrical/setup.bash
+
+ros2 launch ur_robot_driver ur_control.launch.py 
+ur_type:=ur5e 
+robot_ip:=192.168.1.101 
+reverse_ip:=192.168.1.100 
+launch_rviz:=false
+
+Lad den køre og prøv derefter move_test igen.
+
+17. FEJL: "No executable found"
+    ==============================
+
+Hvis:
+
+ros2 run robot_integration gripper_test
+
+giver:
+
+No executable found
+
+kør:
+
+cd ~/ros2_ws
+
+colcon build --packages-select robot_integration --symlink-install
+
+source ~/ros2_ws/install/setup.bash
+
+Tjek:
+
+ros2 pkg executables robot_integration
+
+Der skal stå:
+
+robot_integration gripper_test
+robot_integration move_test
+
+18. PROJEKTSTRUKTUR
+    ===================
+
+~/ros2_ws/
+
+└── src/
+
+```
+└── folding_clothes/
+
+    └── robot_integration/
+
+        ├── package.xml
+        ├── setup.py
+        ├── setup.cfg
+        │
+        └── robot_integration/
+
+            ├── __init__.py
+
+            └── robot/
+
+                ├── __init__.py
+                ├── ur_controller.py
+                ├── move_test.py
+                ├── gripper_controller.py
+                └── gripper_test.py
+```
+
+# 19. HVAD VI HAR TESTET OG VED VIRKER
+
+UR5e:
+
+* ROS 2 Lyrical
+* UR5e IP: 192.168.1.101
+* Windows/reverse IP: 192.168.1.100
+* Joint state feedback
+* Joint trajectory control
+* move_test
+
+OnRobot 2FG7:
+
+* XML-RPC forbindelse
+* Port 41414
+* OnRobot URCap
+* /onrobot_2fg7_status
+* /grip
+* Open til 71 mm
+* Close til 47 mm
+* Move til 60 mm
+* Force control
+* Speed control
+
+Vores egen ROS 2 package:
+
+* robot_integration
+* move_test
+* gripper_test
+* URController
+* GripperController
+
+RViz:
+
+* Ikke brugt pga. WSL/GLX rendering-problem.
+
+20. KORT VERSION – START HELE SYSTEMET
+    ======================================
+
+Terminal 1:
+
+source /opt/ros/lyrical/setup.bash
+
+ros2 launch ur_robot_driver ur_control.launch.py 
+ur_type:=ur5e 
+robot_ip:=192.168.1.101 
+reverse_ip:=192.168.1.100 
+launch_rviz:=false
+
+Terminal 2:
+
+source /opt/ros/lyrical/setup.bash
+source ~/ros2_ws/install/setup.bash
+
+ros2 run onrobot_2fg7 status --ros-args -p ip:=192.168.1.101
+
+Terminal 3:
+
+source /opt/ros/lyrical/setup.bash
+source ~/ros2_ws/install/setup.bash
+
+ros2 run onrobot_2fg7 grip --ros-args -p ip:=192.168.1.101
+
+Terminal 4:
+
+source /opt/ros/lyrical/setup.bash
+source ~/ros2_ws/install/setup.bash
+
+EKSEMPEL:
+
+ros2 run robot_integration move_test wrist_3_joint 10
+
+ELLER:
+
+ros2 run robot_integration move_test elbow_joint -10
+
+ELLER:
+
+ros2 run robot_integration gripper_test
+
+21. VIGTIGSTE KOMMANDOER AT HUSKE
+    ==================================
+
+START ROBOT:
+
+ros2 launch ur_robot_driver ur_control.launch.py 
+ur_type:=ur5e 
+robot_ip:=192.168.1.101 
+reverse_ip:=192.168.1.100 
+launch_rviz:=false
+
+START GRIPPER:
+
+ros2 run onrobot_2fg7 grip --ros-args -p ip:=192.168.1.101
+
+MOVE WRIST 3:
+
+ros2 run robot_integration move_test wrist_3_joint 10
+
+MOVE ELBOW:
+
+ros2 run robot_integration move_test elbow_joint 10
+
+OPEN GRIPPER:
+
+ros2 service call /grip onrobot_2fg7_interfaces/srv/Grip "{gap: 71.0}"
+
+CLOSE GRIPPER:
+
+ros2 service call /grip onrobot_2fg7_interfaces/srv/Grip "{gap: 47.0, force: 40, speed: 30}"
+
+TEST VORES EGEN GRIPPER:
+
+ros2 run robot_integration gripper_test
