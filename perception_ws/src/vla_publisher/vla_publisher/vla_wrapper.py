@@ -1,3 +1,5 @@
+import cv2
+
 import rclpy
 from rclpy.node import Node
 
@@ -10,6 +12,7 @@ from lerobot.policies.factory import make_pre_post_processors
 import torch
 from PIL import Image
 import torchvision.transforms.functional as TF
+import numpy as np
 
 class VLAWrapper(Node):
 
@@ -28,6 +31,14 @@ class VLAWrapper(Node):
             '/vla_publisher/pose',
             10
         )
+        
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.model_id = "kyle0101/ur5-smolvla-pick-cube-project"
+        self.policy = SmolVLAPolicy.from_pretrained(self.model_id).to(self.device).eval()
+        self.preprocess, self.postprocess = make_pre_post_processors( self.policy.config, self.model_id,
+                                                           preprocessor_overrides={"device_processor": {"device": str(self.device)}},
+)
+
 
     def create_dummy_pose(self): # Denne her function skal skiftes ud og laves om til at tage data fra VLA og lave en pose ud af det.
         pose = Pose()
@@ -46,27 +57,31 @@ class VLAWrapper(Node):
     def image_callback(self, msg):
         self.get_logger().info('Received image message')
         image = msg 
-        ### Ufyld VLA kode her ###
+        ### Udfyld VLA kode her ###
+        np_image = np.frombuffer(msg.data, dtype=np.uint8).reshape((msg.height, msg.width, 3))
 
-        img_tensor = TF.to_tensor(image).to(device)
+        if msg.encoding == 'bgr8':
+            np_image = cv2.cvtColor(np_image, cv2.COLOR_BGR2RGB)
+
+        img_tensor = TF.to_tensor(np_image).to(self.device)
         
         # 3. Opret observation-dictionary med billeder, robot-tilstand og opgave-instruktion
         frame = {
             "task": "Fold the t-shirt",
         }
-        print(policy.config.input_features["observation.state"].shape)
+        print(self.policy.config.input_features["observation.state"].shape)
         # Tilføj billedet til alle kamera-nøgler
-        for cam_key in policy.config.image_features:
+        for cam_key in self.policy.config.image_features():
             frame[cam_key] = img_tensor
     
         # Tilføj dummy robot-tilstand (nulpunkter), da der ikke er en fysisk robot tilsluttet
-        frame["observation.state"] = torch.zeros(7, device=device)
+        frame["observation.state"] = torch.zeros(7, device=self.device)
         # på sigt  robot = URController(), robot.get_current_positions(), # gripper = GripperController(node) Hvordan får man gripper position
     
-        batch = preprocess(frame)
+        batch = self.preprocess(frame)
         with torch.inference_mode():
-            pred_action = policy.select_action(batch)
-            pred_action = postprocess(pred_action)
+            pred_action = self.policy.select_action(batch)
+            pred_action = self.postprocess(pred_action)
     
         print("\n--- Forudsagte Gripper Koordinater & Handling ---")
         print("Action shape:", pred_action.shape)

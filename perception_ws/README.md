@@ -6,6 +6,7 @@ pip install 'lerobot[dataset]'
 python3.14 -m pip install torch torchvision huggingface_hub transformers datasets einops safetensors 
 python3.14 -m pip install lerobot 
 python3.14 -m pip install av 
+pip install num2words
 ```
 
 ## Setup
