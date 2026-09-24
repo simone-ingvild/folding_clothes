@@ -6,25 +6,27 @@ have you setup realsense. For this project we update it to work with lyrical lut
 [Upgrade realsense depth camera to lyrical ros2](upgrade_realsense_cam.md)
 
 ```bash
-source /opt/ros/lyrical/setup.bash
-source ~/realsense_ws/install/setup.bash
-source ~/perception_ws/install/setup.bash
+export PYTHONPATH=~/folding_clothes/perception_ws/src/vla_publisher:$PYTHONPATH
+```
+
 
 ```bash
+cd perception_ws/
+colcon build 
 source /opt/ros/lyrical/setup.bash
 source ~/realsense_ws/install/setup.bash
 source ~/folding_clothes/perception_ws/install/setup.bash
-```
-
-## Build
-
-```bash
-colcon build
 source install/setup.bash
 ```
 
 ## Run
 
 ```bash
-ros2 run vla_publisher vla_publisher
+colcon build 
+ros2 run vla_publisher vla_publisher 
+```
+## OR
+```bash
+colcon build 
+python ~/folding_clothes/perception_ws/src/vla_publisher/vla_publisher/vla_wrapper.py
 ```

@@ -1,7 +1,7 @@
 import rclpy
 from rclpy.node import Node
 
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import Image as RosImage
 from geometry_msgs.msg import Pose
 
 from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
@@ -11,16 +11,13 @@ import torch
 from PIL import Image
 import torchvision.transforms.functional as TF
 
-# Derefter kører dine normale imports uden fejl:
-
-
 class VLAWrapper(Node):
 
     def __init__(self):
         super().__init__('vla_wrapper')
 
         self.subscription_ = self.create_subscription(
-            Image,
+            RosImage,
             '/camera/camera/color/image_raw',
             self.image_callback,
             10
