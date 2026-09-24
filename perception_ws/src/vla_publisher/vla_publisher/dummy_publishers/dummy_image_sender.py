@@ -10,7 +10,7 @@ class DummyImageSender(Node):
     def __init__(self):
         super().__init__('dummy_image_sender')
 
-        self.vidcap = cv2.VideoCapture('/home/andreas/perception_ws/src/vla_publisher/vla_publisher/dummy_publishers/video.mp4')
+        self.vidcap = cv2.VideoCapture('video.mp4')
 
         if not self.vidcap.isOpened():
             self.get_logger().error('Could not open video.mp4')
