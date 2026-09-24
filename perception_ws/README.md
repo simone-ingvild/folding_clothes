@@ -32,5 +32,5 @@ source ~/folding_clothes/perception_ws/install/setup.bash
 
 ```bash
 colcon build 
-ros2 run vla_publisher vla_publisher 
+ros2 run vla_publisher vla_wrapper
 ```
