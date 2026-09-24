@@ -13,7 +13,7 @@ source ~/perception_ws/install/setup.bash
 ```bash
 source /opt/ros/lyrical/setup.bash
 source ~/realsense_ws/install/setup.bash
-source ~/vla-ros2/install/setup.bash
+source ~/folding_clothes/perception_ws/install/setup.bash
 ```
 
 ## Build
