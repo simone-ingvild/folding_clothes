@@ -14,6 +14,26 @@ from PIL import Image
 import torchvision.transforms.functional as TF
 import numpy as np
 
+import argparse
+import draccus.wrappers.suppressing_argparse
+
+# Python 3.14 patch til draccus / argparse
+def _clean_type_kwargs(kwargs):
+    if 'type' in kwargs and not callable(kwargs['type']):
+        kwargs.pop('type')
+
+_orig_actions_add = argparse._ActionsContainer.add_argument
+def _patched_actions_add(self, *args, **kwargs):
+    _clean_type_kwargs(kwargs)
+    return _orig_actions_add(self, *args, **kwargs)
+argparse._ActionsContainer.add_argument = _patched_actions_add
+
+_orig_suppressing_add = draccus.wrappers.suppressing_argparse.SuppressingArgumentParser.add_argument
+def _patched_suppressing_add(self, *args, **kwargs):
+    _clean_type_kwargs(kwargs)
+    return _orig_suppressing_add(self, *args, **kwargs)
+draccus.wrappers.suppressing_argparse.SuppressingArgumentParser.add_argument = _patched_suppressing_add
+
 class VLAWrapper(Node):
 
     def __init__(self):
@@ -71,7 +91,7 @@ class VLAWrapper(Node):
         }
         print(self.policy.config.input_features["observation.state"].shape)
         # Tilføj billedet til alle kamera-nøgler
-        for cam_key in self.policy.config.image_features():
+        for cam_key in self.policy.config.image_features:
             frame[cam_key] = img_tensor
     
         # Tilføj dummy robot-tilstand (nulpunkter), da der ikke er en fysisk robot tilsluttet
