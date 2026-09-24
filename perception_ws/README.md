@@ -1,12 +1,22 @@
 # VLA ROS 2
 
+## Install packages for SMOLV VLA
+```bash
+pip install 'lerobot[dataset]'
+python3.14 -m pip install torch torchvision huggingface_hub transformers datasets einops safetensors 
+python3.14 -m pip install lerobot 
+python3.14 -m pip install av 
+```
+
 ## Setup
 
 have you setup realsense. For this project we update it to work with lyrical luth ros2. 
 [Upgrade realsense depth camera to lyrical ros2](upgrade_realsense_cam.md)
 
+
+
 ```bash
-export PYTHONPATH=~/folding_clothes/perception_ws/src/vla_publisher:$PYTHONPATH
+export PYTHONPATH=~/.local/lib/python3.14/site-packages:$PYTHONPATH
 ```
 
 
@@ -16,7 +26,6 @@ colcon build
 source /opt/ros/lyrical/setup.bash
 source ~/realsense_ws/install/setup.bash
 source ~/folding_clothes/perception_ws/install/setup.bash
-source install/setup.bash
 ```
 
 ## Run
@@ -24,9 +33,4 @@ source install/setup.bash
 ```bash
 colcon build 
 ros2 run vla_publisher vla_publisher 
-```
-## OR
-```bash
-colcon build 
-python ~/folding_clothes/perception_ws/src/vla_publisher/vla_publisher/vla_wrapper.py
 ```
