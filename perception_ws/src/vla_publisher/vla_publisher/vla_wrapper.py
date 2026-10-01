@@ -53,7 +53,7 @@ class VLAWrapper(Node):
         )
         
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.model_id = "kyle0101/ur5-smolvla-pick-cube-project"
+        self.model_id = "lerobot/berkeley_autolab_ur5" 
         self.policy = SmolVLAPolicy.from_pretrained(self.model_id).to(self.device).eval()
         self.preprocess, self.postprocess = make_pre_post_processors( self.policy.config, self.model_id,
                                                            preprocessor_overrides={"device_processor": {"device": str(self.device)}},
