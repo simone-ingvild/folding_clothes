@@ -26,7 +26,7 @@ cd perception_ws/
 colcon build 
 source /opt/ros/lyrical/setup.bash
 source ~/realsense_ws/install/setup.bash
-source ~/folding_clothes/perception_ws/install/setup.bash
+source ~/folding_clothes/install/setup.bash
 ```
 
 ## Run

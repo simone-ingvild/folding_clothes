@@ -80,9 +80,6 @@ class VLAWrapper(Node):
         ### Udfyld VLA kode her ###
         np_image = np.frombuffer(msg.data, dtype=np.uint8).reshape((msg.height, msg.width, 3))
 
-        if msg.encoding == 'bgr8':
-            np_image = cv2.cvtColor(np_image, cv2.COLOR_BGR2RGB)
-
         img_tensor = TF.to_tensor(np_image).to(self.device)
         
         # 3. Opret observation-dictionary med billeder, robot-tilstand og opgave-instruktion
