@@ -2,6 +2,7 @@ import cv2
 import rclpy
 
 from rclpy.node import Node
+from sensor_msgs.msg import JointState
 from geometry_msgs.msg import Pose
 
 from sensor_msgs.msg import Image
@@ -10,13 +11,22 @@ import numpy as np
 
 class VLADataCollector(Node):
 
+    JOINT_NAMES = [
+            'shoulder_pan_joint',
+            'shoulder_lift_joint',
+            'elbow_joint',
+            'wrist_1_joint',
+            'wrist_2_joint',
+            'wrist_3_joint'
+        ]
+
     def __init__(self):
         super().__init__('data_collector')
 
-        self.pose_subscriber_ = self.create_subscriber(
-            Pose,
-            '/robot/current_pose',
-            self.save_pose,
+        self.joint_state_subscriber_ = self.create_subscriber(
+            JointState,
+            '/robot/joint_states',
+            self.save_joint_states,
             10
         )
 
@@ -34,7 +44,7 @@ class VLADataCollector(Node):
             10
         )
 
-        self.current_pose = Pose()
+        self.current_joint_states = {}
         self.current_image = None
         self.current_text_prompt = ""
 
@@ -51,8 +61,10 @@ class VLADataCollector(Node):
         # Fill out by chalotte
         pass
 
-    def save_pose(self, msg):
-        self.current_pose = msg
+    def save_joint_states(self, msg):
+        for name, position in zip(msg.name, msg.position):
+            if name in self.JOINT_NAMES:
+                self.current_joint_states[name] = position
 
     def save_image(self, msg):
         # Convert ROS Image message to OpenCV image
