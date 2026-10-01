@@ -31,7 +31,13 @@ source ~/folding_clothes/perception_ws/install/setup.bash
 
 ## Run
 
+### Terminal 1
 ```bash
 colcon build 
 ros2 run vla_publisher vla_wrapper
+```
+
+### Terminal 2
+```bash
+ros2 launch realsense2_camera rs_launch.py
 ```
