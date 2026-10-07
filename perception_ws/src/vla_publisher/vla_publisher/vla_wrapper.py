@@ -4,6 +4,7 @@ import rclpy
 from rclpy.node import Node
 
 from sensor_msgs.msg import Image as RosImage
+from sensor_msgs.msg import JointState as RosJointState
 from geometry_msgs.msg import Pose
 
 from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
@@ -46,6 +47,17 @@ class VLAWrapper(Node):
             10
         )
 
+        self.current_positions = {}
+        for i in range(len(RosJointState().name)):
+            self.current_positions[RosJointState().name[i]] = 0.0
+
+        self.subscription_  = self.create_subscription(
+            RosJointState,
+            '/joint_states',
+            self.joint_state_callback,
+            10
+        )
+
         self.publisher_ = self.create_publisher(
             Pose,
             '/vla_publisher/pose',
@@ -53,11 +65,18 @@ class VLAWrapper(Node):
         )
         
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.model_id = "lerobot/berkeley_autolab_ur5" 
+        self.model_id = "kyle0101/ur5-smolvla-pick-cube-project" #self.model_id = "lerobot/berkeley_autolab_ur5" 
         self.policy = SmolVLAPolicy.from_pretrained(self.model_id).to(self.device).eval()
         self.preprocess, self.postprocess = make_pre_post_processors( self.policy.config, self.model_id,
                                                            preprocessor_overrides={"device_processor": {"device": str(self.device)}},
-)
+        )
+
+    def joint_state_callback(self, msg):
+        for name, position in zip(msg.name, msg.position):
+            #self.current_positions[name] = position
+            if name == "wrist_1_joint" or name == "wrist_2_joint" or name == "wrist_3_joint" or name == "wrist_joint":
+                self.current_positions[name] = position
+                self.get_logger().info(f"Updated joint position: {name} = {position}")
 
 
     def create_dummy_pose(self): # Denne her function skal skiftes ud og laves om til at tage data fra VLA og lave en pose ud af det.
@@ -90,23 +109,26 @@ class VLAWrapper(Node):
         # Tilføj billedet til alle kamera-nøgler
         for cam_key in self.policy.config.image_features:
             frame[cam_key] = img_tensor
-    
+
+        self.get_logger().info('Image converted to tensor and added to observation frame')
         # Tilføj dummy robot-tilstand (nulpunkter), da der ikke er en fysisk robot tilsluttet
-        frame["observation.state"] = torch.zeros(7, device=self.device)
+        frame["observation.state"] = self.current_positions
         # på sigt  robot = URController(), robot.get_current_positions(), # gripper = GripperController(node) Hvordan får man gripper position
-    
+        self.get_logger().info('Added dummy robot state to observation frame')
+
+
         batch = self.preprocess(frame)
         with torch.inference_mode():
             pred_action = self.policy.select_action(batch)
             pred_action = self.postprocess(pred_action)
-    
+        self.get_logger().info('Predicted action from VLA model')
         print("\n--- Forudsagte Gripper Koordinater & Handling ---")
         print("Action shape:", pred_action.shape)
         print("Gripper action (x, y, z, rotation, gripper):", pred_action.cpu().numpy())
 
         # VLA laver pose some bliver sendt videre til piblisheren 
-        pose = self.create_dummy_pose()
-
+        pose = pred_action.cpu().numpy()[0]
+        self.get_logger().info('Predicted pose: %s' % pose)
         self.publish_pose(vlaPose=pose)
 
     def publish_pose(self, vlaPose):
