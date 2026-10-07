@@ -27,6 +27,7 @@ setup(
             'move_test = robot_integration.robot.move_test:main',
             'gripper_test = robot_integration.robot.gripper_test:main',
             'moveit_test = robot_integration.robot.moveit_test:main',
+            'robot_integration = robot_integration.main:main',
         ],
     },
     
