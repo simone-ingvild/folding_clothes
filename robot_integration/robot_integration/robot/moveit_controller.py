@@ -25,7 +25,7 @@ class MoveItController(Node):
 
         self.pose_subscriber = self.create_subscription(
         Pose,
-        '/pose_topic',
+        '/vla_publisher/pose',
         self.pose_callback,
         10
         )
