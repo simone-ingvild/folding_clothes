@@ -1,5 +1,4 @@
-from xml.dom.minidom import Node
-
+from rclpy.node import Node
 import rclpy
 
 from robot_integration.robot.ur_controller_moveit import URMoveItController
@@ -51,10 +50,10 @@ class MoveItController(Node):
         self.get_logger().info(f"Received pose: {msg}")
 
         roll, pitch, yaw = quaternion_to_euler(msg.orientation.x,msg.orientation.y,msg.orientation.z,msg.orientation.w)
-        self.controller.move_joints(msg.position.x, msg.position.y, msg.position.z, roll, pitch, yaw)
+        self.controller.move_joints([msg.position.x, msg.position.y, msg.position.z, roll, pitch, yaw])
 
-def main(args=None):
-    rclpy.init(args=args)
+def main():
+    rclpy.init()
 
     moveit_controller = MoveItController()
 

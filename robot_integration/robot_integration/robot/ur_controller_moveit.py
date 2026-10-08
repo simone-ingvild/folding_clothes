@@ -100,10 +100,11 @@ class URMoveItController(Node):
         # Allow the controller action client to finish DDS discovery.
         time.sleep(2.0)
 
-        #JUST A TEST TO ONLY RUN WRIST 2
-        start_positions = list(plan_result.trajectory.joint_trajectory.points[0].positions)
+        #JUST A TEST TO ONLY RUN the SHOULDER 
+        trajectory_msg = plan_result.trajectory.get_robot_trajectory_msg()
+        start_positions = list(trajectory_msg.joint_trajectory.points[0].positions)
 
-        for point in plan_result.trajectory.joint_trajectory.points:
+        for point in trajectory_msg.joint_trajectory.points:
             positions = list(point.positions)   
             for i in range(len(positions)):
                 if i!=4 :

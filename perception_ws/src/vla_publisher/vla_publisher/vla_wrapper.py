@@ -56,13 +56,13 @@ class VLAWrapper(Node):
         )
 
         self.current_positions = {}
-        if len(RosJointState().name) == 0:
-            self.get_logger().info("No joint names found in RosJointState. Using default joint names.")
-            for i in range(7):
-                self.current_positions[f"joint_{i+1}"] = 0.0
-        else:
-            for i in range(len(RosJointState().name)):
-                self.current_positions[RosJointState().name[i]] = 0.0   
+
+        # self.subscription_gripper_ = self.create_subscription(
+        #     Float32,
+        #     '', ##CHANGE TO GRIPPER TOPIC
+        #     self.gripper_callback,
+        #     10
+        # )
 
         self.subscription_  = self.create_subscription(
             RosJointState,
@@ -70,6 +70,8 @@ class VLAWrapper(Node):
             self.joint_state_callback,
             10
         )
+
+
 
         self.publisher_ = self.create_publisher(
             Pose,
@@ -93,7 +95,11 @@ class VLAWrapper(Node):
     def joint_state_callback(self, msg):
         for name, position in zip(msg.name, msg.position):
             self.current_positions[name] = position
-            self.get_logger().info(f"Updated joint position: {name} = {position}")
+            #self.get_logger().info(f"Updated joint position: {name} = {position}")
+
+    # def gripper_callback(self, msg):
+    #     self.current_positions['gripper'] = msg.data
+    #     #self.get_logger().info(f"Updated gripper position: {msg.data}")
 
     def image_callback(self, msg):
         self.current_image = msg
@@ -109,6 +115,10 @@ class VLAWrapper(Node):
         def string_task(String):
             task = {"task": String.data,}
             return task
+
+        print(self.current_positions)
+
+        self.current_positions['gripper'] = 0.0  # Append a dummy value for the gripper joint
 
         img_tensor = convert_image_to_tensor(self.current_image)
         
@@ -128,6 +138,8 @@ class VLAWrapper(Node):
             pred_action = self.policy.select_action(batch)
             pred_action = self.postprocess(pred_action)
         self.get_logger().info('Predicted action from VLA model')
+
+        print(f"Predicted action: {pred_action.cpu().numpy()[0]}")
 
         # VLA laver pose some bliver sendt videre til publisheren 
         pose = Pose()
