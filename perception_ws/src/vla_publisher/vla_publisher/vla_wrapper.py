@@ -5,6 +5,7 @@ from sensor_msgs.msg import Image as RosImage
 from sensor_msgs.msg import JointState as RosJointState
 from geometry_msgs.msg import Pose
 from std_msgs.msg import Float32
+from std_msgs.msg import String
 
 from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
 from lerobot.policies.factory import make_pre_post_processors
@@ -38,6 +39,8 @@ class VLAWrapper(Node):
     def __init__(self):
         super().__init__('vla_wrapper')
 
+        self.current_image = None
+
         self.subscription_ = self.create_subscription(
             RosImage,
             '/camera/camera/color/image_raw',
@@ -45,11 +48,18 @@ class VLAWrapper(Node):
             10
         )
 
+        self.subscription_vla_ = self.create_subscription(
+            String,
+            '/vla_publisher/vla_string',
+            self.vla_callback,
+            10
+        )
+
         self.current_positions = {}
         if len(RosJointState().name) == 0:
+            self.get_logger().info("No joint names found in RosJointState. Using default joint names.")
             for i in range(7):
                 self.current_positions[f"joint_{i+1}"] = 0.0
-                self.get_logger().info(f"No joint names found in /joint_states. Using default joint names: joint_{i+1} = 0.0")
         else:
             for i in range(len(RosJointState().name)):
                 self.current_positions[RosJointState().name[i]] = 0.0   
@@ -84,17 +94,26 @@ class VLAWrapper(Node):
         for name, position in zip(msg.name, msg.position):
             self.current_positions[name] = position
             self.get_logger().info(f"Updated joint position: {name} = {position}")
-    
-    def image_callback(self, msg):
-        self.get_logger().info('Received image message')
-        np_image = np.frombuffer(msg.data, dtype=np.uint8).reshape((msg.height, msg.width, 3))
 
-        img_tensor = TF.to_tensor(np_image).to(self.device)
+    def image_callback(self, msg):
+        self.current_image = msg
+
+    
+    def vla_callback(self, msg):
+
+        def convert_image_to_tensor(image_msg):
+            np_image = np.frombuffer(image_msg.data, dtype=np.uint8).reshape((image_msg.height, image_msg.width, 3))
+            img_tensor = TF.to_tensor(np_image).to(self.device)
+            return img_tensor
+
+        def string_task(String):
+            task = {"task": String.data,}
+            return task
+
+        img_tensor = convert_image_to_tensor(self.current_image)
         
         # 3. Opret observation-dictionary med billeder, robot-tilstand og opgave-instruktion
-        frame = {
-            "task": "Fold the t-shirt",
-        }
+        frame = string_task(msg)
 
         # Tilføj billedet til alle kamera-nøgler
         for cam_key in self.policy.config.image_features:

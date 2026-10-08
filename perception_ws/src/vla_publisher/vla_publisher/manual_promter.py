@@ -13,7 +13,7 @@ class ManualPromter(Node):
 
         self.publisher_ = self.create_publisher(
             String,
-            '/manual_promter',
+            '/vla_publisher/vla_string',
             10
         )
 
