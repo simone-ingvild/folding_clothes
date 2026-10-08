@@ -1,17 +1,15 @@
-import cv2
-
 import rclpy
 from rclpy.node import Node
 
 from sensor_msgs.msg import Image as RosImage
 from sensor_msgs.msg import JointState as RosJointState
 from geometry_msgs.msg import Pose
+from std_msgs.msg import Float32
 
 from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
 from lerobot.policies.factory import make_pre_post_processors
 
 import torch
-from PIL import Image
 import torchvision.transforms.functional as TF
 import numpy as np
 
@@ -48,8 +46,13 @@ class VLAWrapper(Node):
         )
 
         self.current_positions = {}
-        for i in range(len(RosJointState().name)):
-            self.current_positions[RosJointState().name[i]] = 0.0
+        if len(RosJointState().name) == 0:
+            for i in range(7):
+                self.current_positions[f"joint_{i+1}"] = 0.0
+                self.get_logger().info(f"No joint names found in /joint_states. Using default joint names: joint_{i+1} = 0.0")
+        else:
+            for i in range(len(RosJointState().name)):
+                self.current_positions[RosJointState().name[i]] = 0.0   
 
         self.subscription_  = self.create_subscription(
             RosJointState,
@@ -65,7 +68,7 @@ class VLAWrapper(Node):
         )
 
         self.publisher_gripper_ = self.create_publisher(
-            float,
+            Float32,
             '/vla_publisher/gripper',
             10
         )
@@ -79,30 +82,11 @@ class VLAWrapper(Node):
 
     def joint_state_callback(self, msg):
         for name, position in zip(msg.name, msg.position):
-            #self.current_positions[name] = position
-            if name == "wrist_1_joint" or name == "wrist_2_joint" or name == "wrist_3_joint" or name == "wrist_joint":
-                self.current_positions[name] = position
-                self.get_logger().info(f"Updated joint position: {name} = {position}")
-
-
-    def create_dummy_pose(self): # Denne her function skal skiftes ud og laves om til at tage data fra VLA og lave en pose ud af det.
-        pose = Pose()
-
-        pose.position.x = 0.0
-        pose.position.y = 0.0
-        pose.position.z = 0.0
-
-        pose.orientation.x = 0.0
-        pose.orientation.y = 0.0
-        pose.orientation.z = 0.0
-        pose.orientation.w = 1.0
-
-        return pose
+            self.current_positions[name] = position
+            self.get_logger().info(f"Updated joint position: {name} = {position}")
     
     def image_callback(self, msg):
         self.get_logger().info('Received image message')
-        image = msg 
-        ### Udfyld VLA kode her ###
         np_image = np.frombuffer(msg.data, dtype=np.uint8).reshape((msg.height, msg.width, 3))
 
         img_tensor = TF.to_tensor(np_image).to(self.device)
@@ -111,16 +95,13 @@ class VLAWrapper(Node):
         frame = {
             "task": "Fold the t-shirt",
         }
-        print(self.policy.config.input_features["observation.state"].shape)
+
         # Tilføj billedet til alle kamera-nøgler
         for cam_key in self.policy.config.image_features:
             frame[cam_key] = img_tensor
 
         self.get_logger().info('Image converted to tensor and added to observation frame')
-        # Tilføj dummy robot-tilstand (nulpunkter), da der ikke er en fysisk robot tilsluttet
-        frame["observation.state"] = self.current_positions
-        # på sigt  robot = URController(), robot.get_current_positions(), # gripper = GripperController(node) Hvordan får man gripper position
-        self.get_logger().info('Added dummy robot state to observation frame')
+        frame["observation.state"] = torch.tensor(list(self.current_positions.values())).to(self.device)
 
 
         batch = self.preprocess(frame)
@@ -128,11 +109,8 @@ class VLAWrapper(Node):
             pred_action = self.policy.select_action(batch)
             pred_action = self.postprocess(pred_action)
         self.get_logger().info('Predicted action from VLA model')
-        print("\n--- Forudsagte Gripper Koordinater & Handling ---")
-        print("Action shape:", pred_action.shape)
-        print("Gripper action (x, y, z, rotation, gripper):", pred_action.cpu().numpy())
 
-        # VLA laver pose some bliver sendt videre til piblisheren 
+        # VLA laver pose some bliver sendt videre til publisheren 
         pose = Pose()
         pose.position.x = float(pred_action.cpu().numpy()[0][0])
         pose.position.y = float(pred_action.cpu().numpy()[0][1])
@@ -142,7 +120,7 @@ class VLAWrapper(Node):
             float(pred_action.cpu().numpy()[0][4]),
             float(pred_action.cpu().numpy()[0][5]))
         
-        gripper_value = float(pred_action.cpu().numpy()[0][6])
+        gripper_value = Float32(data=float(pred_action.cpu().numpy()[0][6]))
         self.get_logger().info('Predicted pose: %s' % pose)
         self.get_logger().info('Predicted gripper value: %s' % gripper_value)
 
