@@ -48,8 +48,12 @@ class VLAWrapper(Node):
         )
 
         self.current_positions = {}
-        for i in range(len(RosJointState().name)):
-            self.current_positions[RosJointState().name[i]] = 0.0
+        if len(RosJointState().name) == 0:
+            for i in range(7):
+                self.current_positions[f"joint_{i+1}"] = 0.0
+        else:
+            for i in range(len(RosJointState().name)):
+                self.current_positions[RosJointState().name[i]] = 0.0
 
         self.subscription_  = self.create_subscription(
             RosJointState,
@@ -112,12 +116,13 @@ class VLAWrapper(Node):
 
         self.get_logger().info('Image converted to tensor and added to observation frame')
         # Tilføj dummy robot-tilstand (nulpunkter), da der ikke er en fysisk robot tilsluttet
-        frame["observation.state"] = self.current_positions
+        frame["observation.state"] = torch.tensor(list(self.current_positions.values())).to(self.device)
         # på sigt  robot = URController(), robot.get_current_positions(), # gripper = GripperController(node) Hvordan får man gripper position
         self.get_logger().info('Added dummy robot state to observation frame')
 
 
         batch = self.preprocess(frame)
+        self.get_logger().info('Preprocessed observation frame for VLA model')
         with torch.inference_mode():
             pred_action = self.policy.select_action(batch)
             pred_action = self.postprocess(pred_action)

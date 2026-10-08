@@ -22,7 +22,7 @@ export PYTHONPATH=~/.local/lib/python3.14/site-packages:$PYTHONPATH
 
 
 ```bash
-cd folding_clothes/
+cd ~/folding_clothes/
 colcon build 
 source /opt/ros/lyrical/setup.bash
 source ~/realsense_ws/install/setup.bash
