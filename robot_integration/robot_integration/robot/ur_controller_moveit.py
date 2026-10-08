@@ -100,10 +100,21 @@ class URMoveItController(Node):
         # Allow the controller action client to finish DDS discovery.
         time.sleep(2.0)
 
+        #JUST A TEST TO ONLY RUN WRIST 2
+        start_positions = list(plan_result.trajectory.joint_trajectory.points[0].positions)
+
+        for point in plan_result.trajectory.joint_trajectory.points:
+            positions = list(point.positions)   
+            for i in range(len(positions)):
+                if i!=4 :
+                    positions[i] = start_positions[i]
+            point.positions = positions
+
         execution_status = self.moveit.execute(
             plan_result.trajectory,
             [],
         )
+        #####
 
         if not execution_status:
             self.get_logger().error(
