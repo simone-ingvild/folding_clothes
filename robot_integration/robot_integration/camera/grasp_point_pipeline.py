@@ -23,14 +23,22 @@ class GraspPointPipeline(Node):
 
         self.bridge = CvBridge()
 
-        # Simulated grasp pixel from the folding algorithm
-        self.u = 440
-        self.v = 300
+        # Grasp pixel received from the folding algorithm
+        self.u = None
+        self.v = None
 
         self.camera_info = None
         self.depth = None
         self.depth_frame = None
         self.completed = False
+
+        # Subscribe to predicted grasp pixel
+        self.grasp_subscription = self.create_subscription(
+            PointStamped,
+            "/folding/grasp_pixel",
+            self.grasp_callback,
+            10,
+        )
 
         # Subscribe to RGB camera calibration
         self.camera_subscription = self.create_subscription(
@@ -62,14 +70,43 @@ class GraspPointPipeline(Node):
         )
 
         self.get_logger().info(
-            "Waiting for camera calibration, depth image and TF2..."
+            "Waiting for grasp pixel, camera calibration, "
+            "depth image and TF2..."
         )
+
+    def grasp_callback(self, msg):
+        if self.completed:
+            return
+
+        u = msg.point.x
+        v = msg.point.y
+
+        if not math.isfinite(u) or not math.isfinite(v):
+            self.get_logger().warning(
+                "Received invalid grasp coordinates."
+            )
+            return
+
+        new_u = int(u)
+        new_v = int(v)
+
+        # A new grasp requires a new depth measurement.
+        if (new_u, new_v) != (self.u, self.v):
+            self.depth = None
+            self.depth_frame = None
+
+        self.u = new_u
+        self.v = new_v
 
     def camera_info_callback(self, msg):
         self.camera_info = msg
 
     def depth_callback(self, msg):
         if self.completed:
+            return
+
+        # Wait until a grasp pixel has been received
+        if self.u is None or self.v is None:
             return
 
         depth_image = self.bridge.imgmsg_to_cv2(
@@ -114,8 +151,13 @@ class GraspPointPipeline(Node):
         if self.completed:
             return
 
-        # Wait until calibration and depth are available
-        if self.camera_info is None or self.depth is None:
+        # Wait for grasp, calibration and depth
+        if (
+            self.u is None
+            or self.v is None
+            or self.camera_info is None
+            or self.depth is None
+        ):
             return
 
         camera_frame = self.camera_info.header.frame_id
