@@ -1,6 +1,7 @@
 import rclpy
 
 from robot_integration.robot.ur_controller_moveit import URMoveItController
+from robot_integration.robot.gripper_controller import GripperController
 
 
 # [shoulder_pan, shoulder_lift, elbow, wrist_1, wrist_2, wrist_3]
@@ -52,24 +53,53 @@ WAYPOINTS = [
 ]
 
 
+def fold_tshirt(controller, gripper):
+    gripper.open()
+
+    gripper_actions = {
+        "pick_l_sleeve": gripper.close,
+        "above_place_l_s": gripper.open,
+        "pick_l_b": gripper.close,
+        "place_l_b": gripper.open,
+        "pick_r_s": gripper.close,
+        "place_r_s": gripper.open,
+        "pick_r_b": gripper.close,
+        "place_r_b": gripper.open,
+        "pick_": gripper.close,
+        "drop_b": gripper.open,
+    }
+
+    for index, (waypoint_name, waypoint) in enumerate(
+        zip(WAYPOINT_NAMES, WAYPOINTS),
+        start=1,
+    ):
+        controller.get_logger().info(
+            f"Executing waypoint {index}/{len(WAYPOINTS)}: "
+            f"{waypoint_name}."
+        )
+
+        if not controller.move_joints(waypoint):
+            controller.get_logger().error(
+                f"Waypoint {index} failed. Stopping sequence."
+            )
+            return False
+
+        gripper_action = gripper_actions.get(waypoint_name)
+        if gripper_action is not None:
+            gripper_action()
+
+    controller.get_logger().info("T-shirt folding sequence completed.")
+    return True
+
+
 def main(args=None):
     rclpy.init(args=args)
 
     controller = URMoveItController()
 
     try:
-        for index, waypoint in enumerate(WAYPOINTS, start=1):
-            controller.get_logger().info(
-                f"Executing waypoint {index}/{len(WAYPOINTS)}."
-            )
-
-            if not controller.move_joints(waypoint):
-                controller.get_logger().error(
-                    f"Waypoint {index} failed. Stopping sequence."
-                )
-                return
-
-        controller.get_logger().info("Waypoint sequence completed.")
+        gripper = GripperController(controller)
+        fold_tshirt(controller, gripper)
 
     finally:
         controller.destroy_node()
