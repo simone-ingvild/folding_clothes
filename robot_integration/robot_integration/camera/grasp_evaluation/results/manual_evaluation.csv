@@ -1,0 +1,33 @@
+image,configuration,method,fabric_region,accessibility_score,unfolding_suitability_score,notes
+01_crumpled.jpg,crumpled,original,sleeve,2,1,
+01_crumpled.jpg,crumpled,masked,torso,2,1,
+02_partially_unfolded.jpg,partially_unfolded,original,hem,2,2,
+02_partially_unfolded.jpg,partially_unfolded,masked,torso,2,1,
+03_mostly_unfolded.jpg,mostly_unfolded,original,torso,2,1,
+03_mostly_unfolded.jpg,mostly_unfolded,masked,torso,2,1,
+04_almost_flat.jpg,almost_flat,original,torso,2,1,
+04_almost_flat.jpg,almost_flat,masked,torso,2,1,
+05_fully_unfolded.jpg,fully_unfolded,original,torso,2,0,Stopping condition will be activated here
+05_fully_unfolded.jpg,fully_unfolded,masked,torso,2,0,Stopping condition will be activated here
+06_flat_reference.jpg,flat_reference,original,torso,2,0,Stopping condition will be activated here
+06_flat_reference.jpg,flat_reference,masked,torso,2,0,Stopping condition will be activated here
+07_flat_repositioned.jpg,flat_repositioned,original,torso,2,0,Stopping condition will be activated here
+07_flat_repositioned.jpg,flat_repositioned,masked,torso,2,0,Stopping condition will be activated here
+08_flat_with_wrinkles.jpg,flat_with_wrinkles,original,torso,2,0,Stopping condition will be activated here
+08_flat_with_wrinkles.jpg,flat_with_wrinkles,masked,torso,2,0,Stopping condition will be activated here
+09_flat_rgb.jpg,flat,original,torso,2,0,Stopping condition will be activated here
+09_flat_rgb.jpg,flat,masked,torso,2,0,Stopping condition will be activated here
+10_crumpled_rgb.jpg,crumpled,original,fold,2,2,
+10_crumpled_rgb.jpg,crumpled,masked,collar,2,2,
+12_partial_rgb.jpg,partial,original,torso,2,0,
+12_partial_rgb.jpg,partial,masked,torso,2,0,
+14_hidden_fold_rgb.jpg,hidden_fold,original,torso,2,0,
+14_hidden_fold_rgb.jpg,hidden_fold,masked,torso,2,0,
+15_both_sleeves_folded_rgb.jpg,both_sleeves_folded,original,torso,2,0,
+15_both_sleeves_folded_rgb.jpg,both_sleeves_folded,masked,torso,2,0,
+16_sleeve_on_top_rgb.jpg,sleeve_on_top,original,torso,2,0,
+16_sleeve_on_top_rgb.jpg,sleeve_on_top,masked,torso,2,0,
+17_torso_folded_rgb.jpg,torso_folded,original,hem,2,2,
+17_torso_folded_rgb.jpg,torso_folded,masked,sleeve,2,0,
+18_small_hem_fold_rgb.jpg,small_hem_fold,original,torso,2,0,
+18_small_hem_fold_rgb.jpg,small_hem_fold,masked,torso,2,0,

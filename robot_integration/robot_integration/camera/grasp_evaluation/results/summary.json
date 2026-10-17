@@ -1,0 +1,16 @@
+{
+  "total_images": 16,
+  "successful_segmentations": 16,
+  "successful_predictions": 16,
+  "original": {
+    "inside_mask_rate": 1.0,
+    "mean_edge_distance_px": 15.549022063509561,
+    "fallback_count": 9
+  },
+  "masked": {
+    "inside_mask_rate": 1.0,
+    "mean_edge_distance_px": 11.38528543291333,
+    "fallback_count": 0
+  },
+  "mean_grasp_shift_px": 40.06895467536884
+}
