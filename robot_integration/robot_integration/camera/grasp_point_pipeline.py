@@ -41,6 +41,11 @@ class GraspPointPipeline(Node):
             "/folding/grasp_point",
             10,
         )
+        self.camera_grasp_publisher = self.create_publisher(
+            PointStamped,
+            "/folding/grasp_point_camera",
+            10,
+        )
 
         # Subscribe to LPAP predictions
         self.grasp_subscription = self.create_subscription(
@@ -247,6 +252,8 @@ class GraspPointPipeline(Node):
             camera_point.point.x = float(x)
             camera_point.point.y = float(y)
             camera_point.point.z = float(z)
+
+            self.camera_grasp_publisher.publish(camera_point)
 
             # Step 2: Camera -> robot base coordinates
             # Uses latest TF2 transform.
