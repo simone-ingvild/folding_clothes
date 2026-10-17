@@ -34,7 +34,6 @@ class LPAPGraspPublisher(Node):
 
         self.bridge = CvBridge()
         self.processing = False
-        self.completed = False
 
         # Load pretrained LPAP model
         self.get_logger().info("Loading LPAP model...")
@@ -77,7 +76,7 @@ class LPAPGraspPublisher(Node):
         )
 
     def image_callback(self, msg):
-        if self.processing or self.completed:
+        if self.processing:
             return
 
         self.processing = True
@@ -132,7 +131,6 @@ class LPAPGraspPublisher(Node):
                 f"LPAP predicted grasp pixel: ({u}, {v})"
             )
 
-            self.completed = True
 
         except Exception as exc:
             self.get_logger().error(

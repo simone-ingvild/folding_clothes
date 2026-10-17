@@ -1,5 +1,6 @@
 
 import math
+from collections import deque
 
 import rclpy
 from rclpy.node import Node
@@ -9,8 +10,7 @@ from sensor_msgs.msg import CameraInfo, Image
 from geometry_msgs.msg import PointStamped
 
 from cv_bridge import CvBridge
-from tf2_ros import Buffer, TransformListener
-from tf2_ros import TransformException
+from tf2_ros import Buffer, TransformListener, TransformException
 from tf2_geometry_msgs import do_transform_point
 
 from pixel_to_3d import pixel_to_3d_from_camera_info
@@ -23,16 +23,19 @@ class GraspPointPipeline(Node):
 
         self.bridge = CvBridge()
 
-        # Grasp pixel received from the folding algorithm
-        self.u = None
-        self.v = None
+        # Latest grasp prediction
+        self.pending_grasp = None
 
+        # Camera calibration
         self.camera_info = None
-        self.depth = None
-        self.depth_frame = None
-        self.completed = False
 
-        # Subscribe to predicted grasp pixel
+        # Store recent depth frames for timestamp matching
+        self.depth_buffer = deque(maxlen=60)
+
+        # Maximum RGB-depth timestamp difference: 100 ms
+        self.max_sync_difference_ns = 100_000_000
+
+        # Subscribe to LPAP predictions
         self.grasp_subscription = self.create_subscription(
             PointStamped,
             "/folding/grasp_pixel",
@@ -40,7 +43,7 @@ class GraspPointPipeline(Node):
             10,
         )
 
-        # Subscribe to RGB camera calibration
+        # Subscribe to camera calibration
         self.camera_subscription = self.create_subscription(
             CameraInfo,
             "/camera/camera/color/camera_info",
@@ -48,7 +51,7 @@ class GraspPointPipeline(Node):
             10,
         )
 
-        # Subscribe to depth aligned with the RGB image
+        # Subscribe to aligned depth images
         self.depth_subscription = self.create_subscription(
             Image,
             "/camera/camera/aligned_depth_to_color/image_raw",
@@ -63,21 +66,22 @@ class GraspPointPipeline(Node):
             self,
         )
 
-        # Process once all required information is available
+        # Periodically process pending predictions
         self.timer = self.create_timer(
-            0.5,
+            0.1,
             self.process_grasp_point,
         )
 
         self.get_logger().info(
-            "Waiting for grasp pixel, camera calibration, "
-            "depth image and TF2..."
+            "Waiting for LPAP predictions, aligned depth, "
+            "camera calibration and TF2..."
         )
 
-    def grasp_callback(self, msg):
-        if self.completed:
-            return
+    @staticmethod
+    def stamp_to_ns(stamp):
+        return stamp.sec * 1_000_000_000 + stamp.nanosec
 
+    def grasp_callback(self, msg):
         u = msg.point.x
         v = msg.point.y
 
@@ -87,78 +91,77 @@ class GraspPointPipeline(Node):
             )
             return
 
-        new_u = int(u)
-        new_v = int(v)
+        stamp_ns = self.stamp_to_ns(msg.header.stamp)
 
-        # A new grasp requires a new depth measurement.
-        if (new_u, new_v) != (self.u, self.v):
-            self.depth = None
-            self.depth_frame = None
+        if stamp_ns == 0:
+            self.get_logger().warning(
+                "Grasp prediction has no timestamp."
+            )
+            return
 
-        self.u = new_u
-        self.v = new_v
+        # Retain the original RGB capture timestamp
+        self.pending_grasp = {
+            "u": int(u),
+            "v": int(v),
+            "stamp_ns": stamp_ns,
+            "frame_id": msg.header.frame_id,
+        }
 
     def camera_info_callback(self, msg):
         self.camera_info = msg
 
     def depth_callback(self, msg):
-        if self.completed:
+        stamp_ns = self.stamp_to_ns(msg.header.stamp)
+
+        if stamp_ns == 0:
             return
 
-        # Wait until a grasp pixel has been received
-        if self.u is None or self.v is None:
-            return
+        # Store depth messages rather than immediately extracting depth.
+        # This allows LPAP predictions to arrive after the depth image.
+        self.depth_buffer.append({
+            "stamp_ns": stamp_ns,
+            "msg": msg,
+        })
 
-        depth_image = self.bridge.imgmsg_to_cv2(
-            msg,
-            desired_encoding="passthrough",
+    def find_matching_depth(self, grasp_stamp_ns):
+        if not self.depth_buffer:
+            return None
+
+        closest = min(
+            self.depth_buffer,
+            key=lambda entry: abs(
+                entry["stamp_ns"] - grasp_stamp_ns
+            ),
         )
 
-        height, width = depth_image.shape[:2]
+        difference = abs(
+            closest["stamp_ns"] - grasp_stamp_ns
+        )
 
-        if not (0 <= self.u < width and 0 <= self.v < height):
-            self.get_logger().error(
-                "Grasp pixel is outside the depth image."
-            )
-            return
+        if difference > self.max_sync_difference_ns:
+            return None
 
-        raw_depth = float(depth_image[self.v, self.u])
-
-        if msg.encoding == "16UC1":
-            # Assumes 1 depth unit = 1 mm.
-            # Verify the physical camera's depth scale later.
-            depth = raw_depth / 1000.0
-
-        elif msg.encoding == "32FC1":
-            depth = raw_depth
-
-        else:
-            self.get_logger().error(
-                f"Unsupported depth encoding: {msg.encoding}"
-            )
-            return
-
-        if not math.isfinite(depth) or depth <= 0:
-            self.get_logger().warning(
-                "Invalid depth at grasp pixel."
-            )
-            return
-
-        self.depth = depth
-        self.depth_frame = msg.header.frame_id
+        return closest["msg"]
 
     def process_grasp_point(self):
-        if self.completed:
+        if self.pending_grasp is None:
             return
 
-        # Wait for grasp, calibration and depth
-        if (
-            self.u is None
-            or self.v is None
-            or self.camera_info is None
-            or self.depth is None
-        ):
+        if self.camera_info is None:
             return
+
+        grasp = self.pending_grasp
+
+        # Match depth to the original RGB capture time
+        depth_msg = self.find_matching_depth(
+            grasp["stamp_ns"]
+        )
+
+        if depth_msg is None:
+            return
+
+        u = grasp["u"]
+        v = grasp["v"]
 
         camera_frame = self.camera_info.header.frame_id
 
@@ -166,31 +169,80 @@ class GraspPointPipeline(Node):
             self.get_logger().error(
                 "CameraInfo has no frame_id."
             )
+            self.pending_grasp = None
             return
 
-        if self.depth_frame and self.depth_frame != camera_frame:
+        if grasp["frame_id"] != camera_frame:
             self.get_logger().error(
-                "Depth image and CameraInfo have different frames."
+                "Grasp image and CameraInfo frames differ."
             )
+            self.pending_grasp = None
             return
 
-        # Step 1: Pixel -> 3D camera coordinates
-        x, y, z = pixel_to_3d_from_camera_info(
-            self.u,
-            self.v,
-            self.depth,
-            self.camera_info,
-        )
+        if depth_msg.header.frame_id != camera_frame:
+            self.get_logger().error(
+                "Depth and CameraInfo frames differ."
+            )
+            self.pending_grasp = None
+            return
 
-        camera_point = PointStamped()
-        camera_point.header.frame_id = camera_frame
-
-        camera_point.point.x = float(x)
-        camera_point.point.y = float(y)
-        camera_point.point.z = float(z)
-
-        # Step 2: Camera coordinates -> robot coordinates
         try:
+            depth_image = self.bridge.imgmsg_to_cv2(
+                depth_msg,
+                desired_encoding="passthrough",
+            )
+
+            height, width = depth_image.shape[:2]
+
+            if not (0 <= u < width and 0 <= v < height):
+                self.get_logger().warning(
+                    "Grasp pixel is outside the depth image."
+                )
+                self.pending_grasp = None
+                return
+
+            raw_depth = float(depth_image[v, u])
+
+            if depth_msg.encoding == "16UC1":
+                # Assumes depth scale = 0.001 m/unit
+                depth = raw_depth / 1000.0
+
+            elif depth_msg.encoding == "32FC1":
+                depth = raw_depth
+
+            else:
+                self.get_logger().error(
+                    f"Unsupported depth encoding: "
+                    f"{depth_msg.encoding}"
+                )
+                self.pending_grasp = None
+                return
+
+            if not math.isfinite(depth) or depth <= 0:
+                self.get_logger().warning(
+                    "Invalid depth at grasp pixel."
+                )
+                self.pending_grasp = None
+                return
+
+            # Step 1: Pixel -> 3D camera coordinates
+            x, y, z = pixel_to_3d_from_camera_info(
+                u,
+                v,
+                depth,
+                self.camera_info,
+            )
+
+            camera_point = PointStamped()
+            camera_point.header.frame_id = camera_frame
+            camera_point.header.stamp = depth_msg.header.stamp
+
+            camera_point.point.x = float(x)
+            camera_point.point.y = float(y)
+            camera_point.point.z = float(z)
+
+            # Step 2: Camera -> robot base coordinates
+            # Uses latest TF2 transform.
             transform = self.tf_buffer.lookup_transform(
                 "base_link",
                 camera_frame,
@@ -203,15 +255,22 @@ class GraspPointPipeline(Node):
             )
 
         except TransformException:
-            # Wait for TF2 to become available
+            # Keep pending grasp until TF2 becomes available.
+            return
+
+        except Exception as exc:
+            self.get_logger().error(
+                f"Grasp processing failed: {exc}"
+            )
+            self.pending_grasp = None
             return
 
         self.get_logger().info(
-            f"Grasp pixel: ({self.u}, {self.v})"
+            f"Grasp pixel: ({u}, {v})"
         )
 
         self.get_logger().info(
-            f"Measured depth: {self.depth:.3f} m"
+            f"Matched depth: {depth:.3f} m"
         )
 
         self.get_logger().info(
@@ -226,8 +285,8 @@ class GraspPointPipeline(Node):
             f"z={robot_point.point.z:.3f}"
         )
 
-        self.completed = True
-        self.timer.cancel()
+        # Wait for the next LPAP prediction
+        self.pending_grasp = None
 
 
 def main():
