@@ -1,5 +1,6 @@
 
 import math
+import time
 from collections import deque
 
 import rclpy
@@ -25,15 +26,45 @@ class GraspPointPipeline(Node):
 
         # Latest grasp prediction
         self.pending_grasp = None
+        self.pending_grasp_camera_published = False
 
         # Camera calibration
         self.camera_info = None
 
-        # Store recent depth frames for timestamp matching
-        self.depth_buffer = deque(maxlen=60)
-
         # Maximum RGB-depth timestamp difference: 100 ms
         self.max_sync_difference_ns = 100_000_000
+
+        self.declare_parameter("max_grasp_age_sec", 1.0)
+        self.declare_parameter("max_depth_age_sec", 1.0)
+        self.declare_parameter("depth_history_sec", 5.0)
+        self.max_grasp_age_sec = float(
+            self.get_parameter("max_grasp_age_sec").value
+        )
+        self.max_depth_age_sec = float(
+            self.get_parameter("max_depth_age_sec").value
+        )
+        self.depth_history_sec = float(
+            self.get_parameter("depth_history_sec").value
+        )
+        if (
+            not math.isfinite(self.max_grasp_age_sec)
+            or not math.isfinite(self.max_depth_age_sec)
+            or self.max_grasp_age_sec <= 0.0
+            or self.max_depth_age_sec <= 0.0
+            or not math.isfinite(self.depth_history_sec)
+            or self.depth_history_sec <= 0.0
+        ):
+            raise ValueError(
+                "max_grasp_age_sec, max_depth_age_sec, and "
+                "depth_history_sec must be finite and greater than zero."
+            )
+
+        # Retain at least five seconds of depth at the offline replay rate.
+        depth_buffer_capacity = max(
+            60,
+            math.ceil(max(5.0, self.depth_history_sec) * 5.0) + 1,
+        )
+        self.depth_buffer = deque(maxlen=depth_buffer_capacity)
 
         self.declare_parameter("min_depth_m", 0.1)
         self.declare_parameter("max_depth_m", 3.0)
@@ -136,7 +167,9 @@ class GraspPointPipeline(Node):
             "v": int(v),
             "stamp_ns": stamp_ns,
             "frame_id": msg.header.frame_id,
+            "received_monotonic": time.monotonic(),
         }
+        self.pending_grasp_camera_published = False
 
     def camera_info_callback(self, msg):
         self.camera_info = msg
@@ -152,9 +185,60 @@ class GraspPointPipeline(Node):
         self.depth_buffer.append({
             "stamp_ns": stamp_ns,
             "msg": msg,
+            "received_monotonic": time.monotonic(),
         })
+        self.discard_stale_depth()
+
+    def ros_timestamp_age_sec(self, stamp_ns):
+        now_ns = self.get_clock().now().nanoseconds
+        if now_ns <= 0 or stamp_ns <= 0:
+            return None
+
+        age_ns = now_ns - stamp_ns
+        if age_ns < 0:
+            return None
+
+        return age_ns / 1e9
+
+    def discard_stale_depth(self):
+        now = time.monotonic()
+        retained = deque(maxlen=self.depth_buffer.maxlen)
+        removed_entries = []
+
+        for entry in self.depth_buffer:
+            receipt_age = now - entry["received_monotonic"]
+            ros_age = self.ros_timestamp_age_sec(entry["stamp_ns"])
+            stale_by_receipt = receipt_age > self.depth_history_sec
+            stale_by_ros = (
+                ros_age is not None
+                and ros_age > self.depth_history_sec
+            )
+            if stale_by_receipt or stale_by_ros:
+                removed_entries.append(
+                    {
+                        "receipt_age": receipt_age,
+                        "ros_age": ros_age,
+                        "stale_by_receipt": stale_by_receipt,
+                        "stale_by_ros": stale_by_ros,
+                        "entry": entry,
+                    }
+                )
+                continue
+            retained.append(entry)
+
+        self.depth_buffer = retained
+        if removed_entries:
+            self.get_logger().debug(
+                f"Depth cleanup: removed={len(removed_entries)}, "
+                f"retained={len(retained)}"
+            )
+
+    def grasp_is_stale(self, grasp):
+        receipt_age = time.monotonic() - grasp["received_monotonic"]
+        return receipt_age > self.max_grasp_age_sec
 
     def find_matching_depth(self, grasp_stamp_ns):
+        self.discard_stale_depth()
         if not self.depth_buffer:
             return None
 
@@ -178,10 +262,24 @@ class GraspPointPipeline(Node):
         if self.pending_grasp is None:
             return
 
-        if self.camera_info is None:
+        grasp = self.pending_grasp
+        if self.grasp_is_stale(grasp):
+            if self.pending_grasp_camera_published:
+                self.get_logger().warning(
+                    "Pending grasp expired while waiting for TF2 after "
+                    "camera-frame publication."
+                )
+            else:
+                self.get_logger().warning(
+                    "Rejected stale grasp prediction before camera-frame "
+                    "publication."
+                )
+            self.pending_grasp = None
+            self.pending_grasp_camera_published = False
             return
 
-        grasp = self.pending_grasp
+        if self.camera_info is None:
+            return
 
         # Match depth to the original RGB capture time
         depth_msg = self.find_matching_depth(
@@ -278,7 +376,17 @@ class GraspPointPipeline(Node):
             camera_point.point.y = float(y)
             camera_point.point.z = float(z)
 
-            self.camera_grasp_publisher.publish(camera_point)
+            if self.grasp_is_stale(grasp):
+                self.get_logger().warning(
+                    "Rejected stale grasp prediction before publication."
+                )
+                self.pending_grasp = None
+                self.pending_grasp_camera_published = False
+                return
+
+            if not self.pending_grasp_camera_published:
+                self.camera_grasp_publisher.publish(camera_point)
+                self.pending_grasp_camera_published = True
 
             # Step 2: Camera -> robot base coordinates
             # Uses latest TF2 transform.
@@ -303,6 +411,7 @@ class GraspPointPipeline(Node):
                 f"calibration: {exc}"
             )
             self.pending_grasp = None
+            self.pending_grasp_camera_published = False
             return
 
         except Exception as exc:
@@ -310,6 +419,16 @@ class GraspPointPipeline(Node):
                 f"Grasp processing failed: {exc}"
             )
             self.pending_grasp = None
+            self.pending_grasp_camera_published = False
+            return
+
+        if self.grasp_is_stale(grasp):
+            self.get_logger().warning(
+                "Pending grasp expired while waiting for TF2 after "
+                "camera-frame publication."
+            )
+            self.pending_grasp = None
+            self.pending_grasp_camera_published = False
             return
 
         self.get_logger().info(

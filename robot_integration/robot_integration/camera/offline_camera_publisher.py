@@ -4,7 +4,6 @@ import cv2
 import numpy as np
 import rclpy
 
-from cv_bridge import CvBridge
 from rclpy.node import Node
 from sensor_msgs.msg import CameraInfo, Image
 
@@ -54,7 +53,6 @@ class OfflineCameraPublisher(Node):
                 f"{depth_path} ({self.depth.shape})"
             )
 
-        self.bridge = CvBridge()
         self.rgb_publisher = self.create_publisher(Image, RGB_TOPIC, 10)
         self.depth_publisher = self.create_publisher(Image, DEPTH_TOPIC, 10)
         self.camera_info_publisher = None
@@ -77,14 +75,25 @@ class OfflineCameraPublisher(Node):
     def publish_pair(self):
         stamp = self.get_clock().now().to_msg()
 
-        rgb_msg = self.bridge.cv2_to_imgmsg(self.rgb, encoding="bgr8")
+        rgb = np.ascontiguousarray(self.rgb, dtype=np.uint8)
+        rgb_msg = Image()
+        rgb_msg.height = rgb.shape[0]
+        rgb_msg.width = rgb.shape[1]
+        rgb_msg.encoding = "bgr8"
+        rgb_msg.is_bigendian = 0
+        rgb_msg.step = rgb.shape[1] * rgb.shape[2] * rgb.itemsize
+        rgb_msg.data = rgb.tobytes()
         rgb_msg.header.stamp = stamp
         rgb_msg.header.frame_id = CAMERA_FRAME
 
-        depth_msg = self.bridge.cv2_to_imgmsg(
-            self.depth,
-            encoding="16UC1",
-        )
+        depth = np.ascontiguousarray(self.depth, dtype=np.uint16)
+        depth_msg = Image()
+        depth_msg.height = depth.shape[0]
+        depth_msg.width = depth.shape[1]
+        depth_msg.encoding = "16UC1"
+        depth_msg.is_bigendian = 0
+        depth_msg.step = depth.shape[1] * depth.itemsize
+        depth_msg.data = depth.tobytes()
         depth_msg.header.stamp = stamp
         depth_msg.header.frame_id = CAMERA_FRAME
 
