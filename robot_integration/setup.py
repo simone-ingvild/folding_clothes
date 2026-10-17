@@ -28,6 +28,7 @@ setup(
             'gripper_test = robot_integration.robot.gripper_test:main',
             'moveit_test = robot_integration.robot.moveit_test:main',
             'moveit_controller = robot_integration.robot.moveit_controller:main',
+            'grasp_point_pipeline = robot_integration.camera.grasp_point_pipeline:main',
         ],
     },
     

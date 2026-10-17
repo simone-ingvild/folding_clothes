@@ -13,7 +13,7 @@ from cv_bridge import CvBridge
 from tf2_ros import Buffer, TransformListener, TransformException
 from tf2_geometry_msgs import do_transform_point
 
-from pixel_to_3d import pixel_to_3d_from_camera_info
+from robot_integration.camera.pixel_to_3d import pixel_to_3d_from_camera_info
 
 
 class GraspPointPipeline(Node):
@@ -34,6 +34,13 @@ class GraspPointPipeline(Node):
 
         # Maximum RGB-depth timestamp difference: 100 ms
         self.max_sync_difference_ns = 100_000_000
+
+        # Publish grasp point transformed into the robot base frame.
+        self.robot_grasp_publisher = self.create_publisher(
+            PointStamped,
+            "/folding/grasp_point",
+            10,
+        )
 
         # Subscribe to LPAP predictions
         self.grasp_subscription = self.create_subscription(
@@ -283,6 +290,14 @@ class GraspPointPipeline(Node):
             f"x={robot_point.point.x:.3f}, "
             f"y={robot_point.point.y:.3f}, "
             f"z={robot_point.point.z:.3f}"
+        )
+
+        robot_point.header.stamp = self.get_clock().now().to_msg()
+        robot_point.header.frame_id = "base_link"
+        self.robot_grasp_publisher.publish(robot_point)
+
+        self.get_logger().info(
+            "Published 3D grasp point on /folding/grasp_point"
         )
 
         # Wait for the next LPAP prediction
