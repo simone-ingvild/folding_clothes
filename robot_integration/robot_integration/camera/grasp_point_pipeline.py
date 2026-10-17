@@ -35,6 +35,25 @@ class GraspPointPipeline(Node):
         # Maximum RGB-depth timestamp difference: 100 ms
         self.max_sync_difference_ns = 100_000_000
 
+        self.declare_parameter("min_depth_m", 0.1)
+        self.declare_parameter("max_depth_m", 3.0)
+        self.min_depth_m = float(
+            self.get_parameter("min_depth_m").value
+        )
+        self.max_depth_m = float(
+            self.get_parameter("max_depth_m").value
+        )
+        if (
+            not math.isfinite(self.min_depth_m)
+            or not math.isfinite(self.max_depth_m)
+            or self.min_depth_m < 0.0
+            or self.max_depth_m <= self.min_depth_m
+        ):
+            raise ValueError(
+                "Depth range must be finite with "
+                "0 <= min_depth_m < max_depth_m."
+            )
+
         # Publish grasp point transformed into the robot base frame.
         self.robot_grasp_publisher = self.create_publisher(
             PointStamped,
@@ -230,9 +249,15 @@ class GraspPointPipeline(Node):
                 self.pending_grasp = None
                 return
 
-            if not math.isfinite(depth) or depth <= 0:
+            if (
+                not math.isfinite(depth)
+                or depth < self.min_depth_m
+                or depth > self.max_depth_m
+            ):
                 self.get_logger().warning(
-                    "Invalid depth at grasp pixel."
+                    f"Rejected grasp point: depth at pixel ({u}, {v}) "
+                    f"is {depth!r} m, outside the valid range "
+                    f"[{self.min_depth_m}, {self.max_depth_m}] m."
                 )
                 self.pending_grasp = None
                 return
@@ -270,6 +295,14 @@ class GraspPointPipeline(Node):
 
         except TransformException:
             # Keep pending grasp until TF2 becomes available.
+            return
+
+        except ValueError as exc:
+            self.get_logger().warning(
+                f"Rejected grasp point: invalid depth or camera "
+                f"calibration: {exc}"
+            )
+            self.pending_grasp = None
             return
 
         except Exception as exc:

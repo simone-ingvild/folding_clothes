@@ -1,4 +1,6 @@
 
+import math
+
 from sensor_msgs.msg import CameraInfo
 
 
@@ -17,6 +19,23 @@ def pixel_to_3d(u, v, depth, fx, fy, cx, cy):
         x, y, z: 3D coordinates in metres
     """
 
+    values = {
+        "depth": depth,
+        "fx": fx,
+        "fy": fy,
+        "cx": cx,
+        "cy": cy,
+    }
+    invalid_values = [
+        name for name, value in values.items()
+        if not math.isfinite(value)
+    ]
+    if invalid_values:
+        raise ValueError(
+            "Depth and projection values must be finite: "
+            + ", ".join(invalid_values)
+        )
+
     if depth <= 0:
         raise ValueError("Depth must be positive")
 
@@ -26,6 +45,9 @@ def pixel_to_3d(u, v, depth, fx, fy, cx, cy):
     x = (u - cx) * depth / fx
     y = (v - cy) * depth / fy
     z = depth
+
+    if not all(math.isfinite(value) for value in (x, y, z)):
+        raise ValueError("Calculated 3D coordinates must be finite")
 
     return x, y, z
 
@@ -37,6 +59,11 @@ def pixel_to_3d_from_camera_info(u, v, depth, camera_info):
     Assumes the image is rectified and the depth
     is aligned with it and measured in metres.
     """
+
+    if len(camera_info.p) != 12:
+        raise ValueError(
+            "Camera projection matrix must contain exactly 12 values"
+        )
 
     fx = camera_info.p[0]
     fy = camera_info.p[5]
