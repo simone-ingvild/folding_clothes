@@ -1,0 +1,94 @@
+from pathlib import Path
+
+import cv2
+import numpy as np
+import rclpy
+
+from cv_bridge import CvBridge
+from rclpy.node import Node
+from sensor_msgs.msg import Image
+
+
+CAMERA_FRAME = "camera_color_optical_frame"
+RGB_TOPIC = "/camera/camera/color/image_raw"
+DEPTH_TOPIC = "/camera/camera/aligned_depth_to_color/image_raw"
+
+
+class OfflineCameraPublisher(Node):
+    def __init__(self):
+        super().__init__("offline_camera_publisher")
+
+        self.declare_parameter("test_case", "09_flat")
+        self.declare_parameter("publish_period_sec", 1.0)
+
+        test_case = self.get_parameter("test_case").value
+        period = self.get_parameter("publish_period_sec").value
+        stopping_test_dir = Path(__file__).resolve().parent / "stopping_test"
+        rgb_path = stopping_test_dir / f"{test_case}_rgb.jpg"
+        depth_path = stopping_test_dir / f"{test_case}_depth.png"
+
+        self.rgb = cv2.imread(str(rgb_path), cv2.IMREAD_COLOR)
+        if self.rgb is None:
+            raise RuntimeError(f"Could not read RGB image: {rgb_path}")
+        if self.rgb.dtype != np.uint8 or self.rgb.ndim != 3:
+            raise RuntimeError(
+                f"RGB image must be an 8-bit color image: {rgb_path}"
+            )
+
+        self.depth = cv2.imread(str(depth_path), cv2.IMREAD_UNCHANGED)
+        if self.depth is None:
+            raise RuntimeError(f"Could not read depth image: {depth_path}")
+        if self.depth.dtype != np.uint16 or self.depth.ndim != 2:
+            raise RuntimeError(
+                f"Depth image must be a single-channel 16-bit image: "
+                f"{depth_path}"
+            )
+        if self.rgb.shape[:2] != self.depth.shape:
+            raise RuntimeError(
+                "RGB and depth image dimensions do not match: "
+                f"{rgb_path} ({self.rgb.shape[:2]}) vs "
+                f"{depth_path} ({self.depth.shape})"
+            )
+
+        self.bridge = CvBridge()
+        self.rgb_publisher = self.create_publisher(Image, RGB_TOPIC, 10)
+        self.depth_publisher = self.create_publisher(Image, DEPTH_TOPIC, 10)
+        self.timer = self.create_timer(period, self.publish_pair)
+
+        self.get_logger().info(
+            f"Replaying {rgb_path.name} and {depth_path.name}"
+        )
+
+    def publish_pair(self):
+        stamp = self.get_clock().now().to_msg()
+
+        rgb_msg = self.bridge.cv2_to_imgmsg(self.rgb, encoding="bgr8")
+        rgb_msg.header.stamp = stamp
+        rgb_msg.header.frame_id = CAMERA_FRAME
+
+        depth_msg = self.bridge.cv2_to_imgmsg(
+            self.depth,
+            encoding="16UC1",
+        )
+        depth_msg.header.stamp = stamp
+        depth_msg.header.frame_id = CAMERA_FRAME
+
+        self.rgb_publisher.publish(rgb_msg)
+        self.depth_publisher.publish(depth_msg)
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = OfflineCameraPublisher()
+
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()

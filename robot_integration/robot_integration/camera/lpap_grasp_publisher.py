@@ -332,7 +332,6 @@ class LPAPGraspPublisher(Node):
 
             # Experimental stopping assessment; informational only.
             status = "INVALID"
-            self.stop_condition.reset()
 
             if self.table_depth is not None and self.latest_depth is not None:
                 depth, depth_stamp = self.latest_depth
