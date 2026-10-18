@@ -15,6 +15,11 @@ from geometry_msgs.msg import PointStamped
 from cv_bridge import CvBridge
 from std_msgs.msg import String
 from unfolding_stop_condition import UnfoldingStopCondition
+from grasp_selection import (
+    crop_depth,
+    depth_scores,
+    select_depth_scored_grasp,
+)
 
 
 CAMERA_DIR = Path(__file__).resolve().parent
@@ -396,9 +401,9 @@ class LPAPGraspPublisher(Node):
 
             # Experimental stopping assessment; informational only.
             status = "INVALID"
-            self.stop_condition.reset()
+            grasp_depth = None
 
-            if self.table_depth is not None and self.latest_depth is not None:
+            if self.latest_depth is not None:
                 depth, depth_stamp = self.latest_depth
 
                 rgb_time = (
@@ -410,88 +415,88 @@ class LPAPGraspPublisher(Node):
                     + depth_stamp.nanosec * 1e-9
                 )
 
-                same_size = (
-                    depth.shape == mask.shape
-                    and self.table_depth.shape == mask.shape
-                )
+                same_size = depth.shape == mask.shape
                 close_in_time = abs(rgb_time - depth_time) <= 0.15
 
                 if same_size and close_in_time:
-                    contours, _ = cv2.findContours(
-                        mask.astype(np.uint8),
-                        cv2.RETR_EXTERNAL,
-                        cv2.CHAIN_APPROX_SIMPLE,
-                    )
+                    grasp_depth = depth
 
-                    if contours:
-                        contour = max(contours, key=cv2.contourArea)
-                        area = cv2.contourArea(contour)
-                        hull_area = cv2.contourArea(
-                            cv2.convexHull(contour)
+                    if self.table_depth is not None and self.table_depth.shape == mask.shape:
+                        contours, _ = cv2.findContours(
+                            mask.astype(np.uint8),
+                            cv2.RETR_EXTERNAL,
+                            cv2.CHAIN_APPROX_SIMPLE,
                         )
 
-                        if hull_area > 0 and area > 0:
-                            solidity = float(area / hull_area)
-
-                            garment_pixels = int(np.count_nonzero(mask))
-                            valid = (
-                                mask
-                                & (depth > 0)
-                                & (self.table_depth > 0)
+                        if contours:
+                            contour = max(contours, key=cv2.contourArea)
+                            area = cv2.contourArea(contour)
+                            hull_area = cv2.contourArea(
+                                cv2.convexHull(contour)
                             )
-                            valid_count = int(np.count_nonzero(valid))
 
-                            # Require sufficient valid depth coverage.
-                            if (
-                                garment_pixels >= 100
-                                and valid_count >= 100
-                                and valid_count / garment_pixels >= 0.80
-                            ):
-                                relative_height = (
-                                    self.table_depth[valid].astype(np.float32)
-                                    - depth[valid].astype(np.float32)
-                                )
+                            if hull_area > 0 and area > 0:
+                                solidity = float(area / hull_area)
 
-                                plausible = (
-                                    np.isfinite(relative_height)
-                                    & (relative_height >= -50.0)
-                                    & (relative_height <= 250.0)
+                                garment_pixels = int(np.count_nonzero(mask))
+                                valid = (
+                                    mask
+                                    & (depth > 0)
+                                    & (self.table_depth > 0)
                                 )
-                                plausible_values = relative_height[plausible]
-                                plausible_fraction = (
-                                    len(plausible_values) / len(relative_height)
-                                )
+                                valid_count = int(np.count_nonzero(valid))
 
+                                # Require sufficient valid depth coverage.
                                 if (
-                                    len(plausible_values) >= 100
-                                    and plausible_fraction >= 0.80
+                                    garment_pixels >= 100
+                                    and valid_count >= 100
+                                    and valid_count / garment_pixels >= 0.80
                                 ):
-                                    p5, p95 = np.percentile(
-                                        plausible_values, [5, 95]
-                                    )
-                                    height_spread_mm = float(p95 - p5)
-
-                                    status = self.stop_condition.update(
-                                        solidity,
-                                        height_spread_mm,
+                                    relative_height = (
+                                        self.table_depth[valid].astype(np.float32)
+                                        - depth[valid].astype(np.float32)
                                     )
 
-                                    self.get_logger().info(
-                                        f"Unfolding status: {status}; "
-                                        f"solidity={solidity:.3f}; "
-                                        f"height_spread={height_spread_mm:.1f} mm; "
-                                        f"valid_depth={valid_count / garment_pixels:.2f}"
+                                    plausible = (
+                                        np.isfinite(relative_height)
+                                        & (relative_height >= -50.0)
+                                        & (relative_height <= 250.0)
                                     )
+                                    plausible_values = relative_height[plausible]
+                                    plausible_fraction = (
+                                        len(plausible_values) / len(relative_height)
+                                    )
+
+                                    if (
+                                        len(plausible_values) >= 100
+                                        and plausible_fraction >= 0.80
+                                    ):
+                                        p5, p95 = np.percentile(
+                                            plausible_values, [5, 95]
+                                        )
+                                        height_spread_mm = float(p95 - p5)
+
+                                        status = self.stop_condition.update(
+                                            solidity,
+                                            height_spread_mm,
+                                        )
+
+                                        self.get_logger().info(
+                                            f"Unfolding status: {status}; "
+                                            f"solidity={solidity:.3f}; "
+                                            f"height_spread={height_spread_mm:.1f} mm; "
+                                            f"valid_depth={valid_count / garment_pixels:.2f}"
+                                        )
+                                    else:
+                                        self.get_logger().warning(
+                                            "Stopping assessment INVALID: "
+                                            "insufficient plausible depth values."
+                                        )
                                 else:
                                     self.get_logger().warning(
                                         "Stopping assessment INVALID: "
-                                        "insufficient plausible depth values."
+                                        "insufficient valid depth coverage."
                                     )
-                            else:
-                                self.get_logger().warning(
-                                    "Stopping assessment INVALID: "
-                                    "insufficient valid depth coverage."
-                                )
                 else:
                     self.get_logger().warning(
                         "Stopping assessment INVALID: "
@@ -502,6 +507,8 @@ class LPAPGraspPublisher(Node):
                     "Stopping assessment INVALID: "
                     "depth frame or table reference unavailable."
                 )
+            if status == "INVALID":
+                self.stop_condition.reset()
 
             status_msg = String()
             status_msg.data = status
@@ -526,9 +533,36 @@ class LPAPGraspPublisher(Node):
             ):
                 raise RuntimeError("Invalid LPAP heatmap")
 
-            pick_y, pick_x, method = choose_pick(
-                heatmap, input_mask
-            )
+            if grasp_depth is not None:
+                try:
+                    raisedness, fold = depth_scores(
+                        crop_depth(grasp_depth, crop),
+                        input_mask,
+                        "near",
+                    )
+
+                    scored = select_depth_scored_grasp(
+                        heatmap,
+                        input_mask,
+                        raisedness,
+                        fold,
+                    )
+
+                    pick_y = scored["y"]
+                    pick_x = scored["x"]
+                    method = "weighted RGB-D"
+
+                except (ValueError, RuntimeError) as exc:
+                    self.get_logger().warning(
+                        f"RGB-D grasp scoring failed: {exc}"
+                    )
+                    pick_y, pick_x, method = choose_pick(
+                        heatmap, input_mask
+                    )
+            else:
+                pick_y, pick_x, method = choose_pick(
+                    heatmap, input_mask
+                )
 
             u, v = to_camera(
                 pick_y, pick_x, crop, width, height
