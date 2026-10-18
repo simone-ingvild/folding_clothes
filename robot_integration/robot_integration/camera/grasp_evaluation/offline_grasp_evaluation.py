@@ -1,10 +1,10 @@
-
 from __future__ import annotations
 
 import argparse
 import csv
 import json
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
@@ -15,12 +15,33 @@ from ultralytics import YOLO
 
 EVALUATION_DIR = Path(__file__).resolve().parent
 CAMERA_DIR = EVALUATION_DIR.parent
-INPUT_SIZE = 320
-CROP_MARGIN = 1.5
-HEATMAP_THRESHOLD = 0.1
-MIN_EDGE_DISTANCE = 8
-PREFERRED_EDGE_DISTANCE = 24
-EDGE_SIGMA = 22.0
+
+
+@dataclass(frozen=True)
+class Settings:
+    input_size: int = 320
+    crop_margin: float = 1.5
+    heatmap_threshold: float = 0.1
+    min_edge_distance: float = 8.0
+    preferred_edge_distance: float = 24.0
+    edge_sigma: float = 22.0
+    heatmap_weight: float = 0.35
+    contour_weight: float = 0.15
+    extremity_weight: float = 0.10
+    accessibility_weight: float = 0.40
+
+
+CFG = Settings()
+INPUT_SIZE = CFG.input_size
+CROP_MARGIN = CFG.crop_margin
+HEATMAP_THRESHOLD = CFG.heatmap_threshold
+MIN_EDGE_DISTANCE = CFG.min_edge_distance
+PREFERRED_EDGE_DISTANCE = CFG.preferred_edge_distance
+EDGE_SIGMA = CFG.edge_sigma
+HEATMAP_WEIGHT = CFG.heatmap_weight
+CONTOUR_WEIGHT = CFG.contour_weight
+EXTREMITY_WEIGHT = CFG.extremity_weight
+ACCESSIBILITY_WEIGHT = CFG.accessibility_weight
 
 
 def parse_args():
@@ -117,8 +138,9 @@ def heatmap_prediction(model, image, device):
     with torch.inference_mode():
         return model(tensor)[0, 0].detach().cpu().numpy()
 
+# ---------------------------------------------- Original lpap-----------------------------------------------------------
 
-def select_grasp(heatmap, mask):
+def select_lpap_grasp(heatmap, mask):
     distance = distance_transform_edt(mask)
     edge_score = np.exp(-0.5 * ((distance - PREFERRED_EDGE_DISTANCE) / EDGE_SIGMA) ** 2)
     coords = np.argwhere(mask)
@@ -128,21 +150,138 @@ def select_grasp(heatmap, mask):
     center_score = center_distance / max(float(center_distance[mask].max()), 1.0)
 
     score = np.maximum(heatmap, 0) * edge_score * (0.75 + 0.25 * center_score)
-    eligible = mask & (distance >= MIN_EDGE_DISTANCE)
-    thresholded = eligible & (heatmap > HEATMAP_THRESHOLD)
-
-    if thresholded.any():
-        allowed, fallback = thresholded, False
-    elif eligible.any():
-        allowed, fallback = eligible, True
-    else:
-        allowed, fallback = mask, True
+    allowed, fallback = eligible_pixels(heatmap, mask, distance)
 
     index = int(np.argmax(np.where(allowed, score, -np.inf)))
     y, x = np.unravel_index(index, heatmap.shape)
     return int(x), int(y), fallback
 
+# ------------------------------------------------------------------------------------------------------------------------
 
+# -----------------------------------------------Scored Approach--------------------------------------------------------
+
+def contour_protrusion_score(mask):
+    """Return a normalized score map for inward-facing contour protrusions."""
+    contours, _ = cv2.findContours(
+        mask.astype(np.uint8),
+        cv2.RETR_EXTERNAL,
+        cv2.CHAIN_APPROX_NONE,
+    )
+    score = np.zeros(mask.shape, dtype=np.float32)
+    if not contours:
+        return score
+
+    center = np.argwhere(mask).mean(axis=0)
+    for contour in contours:
+        points = contour[:, 0, :].astype(np.float32)
+        if len(points) < 11:
+            continue
+
+        step = max(3, min(8, len(points) // 20))
+        for index, point in enumerate(points):
+            before = points[(index - step) % len(points)] - point
+            after = points[(index + step) % len(points)] - point
+            denominator = np.linalg.norm(before) * np.linalg.norm(after)
+            if denominator == 0:
+                continue
+
+            cosine = np.clip(np.dot(before, after) / denominator, -1.0, 1.0)
+            sharpness = float((np.pi - np.arccos(cosine)) / np.pi)
+            if sharpness <= 0:
+                continue
+
+            # Move the contour point inward so the score cannot select the edge itself.
+            point_yx = np.array([point[1], point[0]], dtype=np.float32)
+            direction = center - point_yx
+            norm = np.linalg.norm(direction)
+            if norm == 0:
+                continue
+            target = point_yx + direction / norm * PREFERRED_EDGE_DISTANCE
+            target_y, target_x = np.rint(target).astype(int)
+            if not (
+                0 <= target_y < mask.shape[0]
+                and 0 <= target_x < mask.shape[1]
+                and mask[target_y, target_x]
+            ):
+                continue
+
+            radius = max(4.0, PREFERRED_EDGE_DISTANCE / 2.0)
+            y0 = max(0, int(target_y - radius))
+            y1 = min(mask.shape[0], int(target_y + radius + 1))
+            x0 = max(0, int(target_x - radius))
+            x1 = min(mask.shape[1], int(target_x + radius + 1))
+            yy, xx = np.ogrid[y0:y1, x0:x1]
+            influence = np.exp(
+                -0.5 * ((yy - target_y) ** 2 + (xx - target_x) ** 2)
+                / (radius * radius)
+            )
+            score[y0:y1, x0:x1] = np.maximum(
+                score[y0:y1, x0:x1],
+                influence.astype(np.float32) * sharpness,
+            )
+
+    maximum = float(score.max())
+    return score / maximum if maximum > 0 else score
+
+
+def garment_extremity_score(mask):
+    """Score pixels by their normalized distance from the garment centroid."""
+    coordinates = np.argwhere(mask)
+    score = np.zeros(mask.shape, dtype=np.float32)
+    if coordinates.size == 0:
+        return score
+
+    center_yx = coordinates.mean(axis=0)
+    yy, xx = np.indices(mask.shape)
+    radial_distance = np.hypot(yy - center_yx[0], xx - center_yx[1])
+    maximum = float(radial_distance[mask].max())
+    if maximum > 0:
+        score[mask] = radial_distance[mask] / maximum
+    return score
+
+
+def eligible_pixels(heatmap, mask, distance):
+    """Use the same heatmap threshold and fallback policy for both selectors."""
+    eligible = mask & (distance >= MIN_EDGE_DISTANCE)
+    thresholded = eligible & (heatmap > HEATMAP_THRESHOLD)
+    if thresholded.any():
+        return thresholded, False
+    if eligible.any():
+        return eligible, True
+    return mask, True
+
+
+def select_scored_grasp(heatmap, mask):
+    """Rank LPAP pixels using RGB mask geometry (no depth)."""
+    distance = distance_transform_edt(mask)
+    positive = np.maximum(heatmap.astype(np.float32), 0.0)
+    maximum = float(positive[mask].max())
+    heatmap_score = positive / maximum if maximum > 0 else np.zeros_like(positive)
+    contour_score = contour_protrusion_score(mask)
+    extremity_score = garment_extremity_score(mask)
+    accessibility_score = np.clip(
+        distance / max(PREFERRED_EDGE_DISTANCE, 1.0), 0.0, 1.0
+    ).astype(np.float32)
+
+    score = (
+        HEATMAP_WEIGHT * heatmap_score
+        + CONTOUR_WEIGHT * contour_score
+        + EXTREMITY_WEIGHT * extremity_score
+        + ACCESSIBILITY_WEIGHT * accessibility_score
+    )
+    allowed, fallback = eligible_pixels(heatmap, mask, distance)
+    index = int(np.argmax(np.where(allowed, score, -np.inf)))
+    y, x = np.unravel_index(index, score.shape)
+    return {
+        "x": int(x), "y": int(y), "fallback": fallback,
+        "score": float(score[y, x]),
+        "heatmap_score": float(heatmap_score[y, x]),
+        "contour_score": float(contour_score[y, x]),
+        "extremity_score": float(extremity_score[y, x]),
+        "accessibility_score": float(accessibility_score[y, x]),
+    }
+
+# ----------------------------------------------------------------------------------------------------------
 def to_image_point(x, y, crop, shape):
     x0, y0, side = crop
     h, w = shape[:2]
@@ -151,18 +290,36 @@ def to_image_point(x, y, crop, shape):
     return px, py
 
 
-def evaluate_variant(model, input_image, input_mask, crop, original_mask,
-                     original_shape, device):
-    heatmap = heatmap_prediction(model, input_image, device)
-    x, y, fallback = select_grasp(heatmap, input_mask)
-    px, py = to_image_point(x, y, crop, original_shape)
-    inside = bool(original_mask[py, px])
-    edge_distance = float(distance_transform_edt(original_mask)[py, px]) if inside else 0.0
+def evaluate_grasps(model, crop_image, crop_mask, crop, full_mask, image_shape, device):
+    """Run LPAP once, evaluate both selectors, and project to RGB coordinates."""
+    heatmap = heatmap_prediction(model, crop_image, device)
+    ox, oy, original_fallback = select_lpap_grasp(heatmap, crop_mask)
+    scored = select_scored_grasp(heatmap, crop_mask)
+    original_point = to_image_point(ox, oy, crop, image_shape)
+    scored_point = to_image_point(scored["x"], scored["y"], crop, image_shape)
+    full_distance = distance_transform_edt(full_mask)
+
+    def point_metrics(point):
+        x, y = point
+        inside = bool(full_mask[y, x])
+        return inside, float(full_distance[y, x]) if inside else 0.0
+
+    inside, edge_distance = point_metrics(original_point)
+    scored_inside, scored_edge_distance = point_metrics(scored_point)
     return {
-        "point": (px, py),
+        "point": original_point,
         "inside_mask": inside,
         "edge_distance_px": edge_distance,
-        "fallback": fallback,
+        "fallback": original_fallback,
+        "scored_point": scored_point,
+        "scored_inside_mask": scored_inside,
+        "scored_edge_distance_px": scored_edge_distance,
+        "scored_fallback": scored["fallback"],
+        "scored_value": scored["score"],
+        "scored_heatmap_score": scored["heatmap_score"],
+        "scored_contour_score": scored["contour_score"],
+        "scored_extremity_score": scored["extremity_score"],
+        "scored_accessibility_score": scored["accessibility_score"],
         "heatmap": heatmap,
     }
 
@@ -229,12 +386,10 @@ def project_heatmap(heatmap, input_mask, crop, original_shape):
 def save_heatmap_outputs(
     image,
     input_image,
-    masked_image,
     mask,
     input_mask,
     crop,
     original,
-    masked,
     output_dir,
     stem,
 ):
@@ -243,13 +398,7 @@ def save_heatmap_outputs(
         original["heatmap"],
         input_mask,
     )
-    masked_crop = heatmap_overlay(
-        masked_image,
-        masked["heatmap"],
-        input_mask,
-    )
     cv2.imwrite(str(output_dir / f"{stem}_heatmap_original_crop.jpg"), original_crop)
-    cv2.imwrite(str(output_dir / f"{stem}_heatmap_masked_crop.jpg"), masked_crop)
 
     projected = project_heatmap(
         original["heatmap"],
@@ -266,10 +415,13 @@ def save_heatmap_outputs(
     cv2.drawContours(placement, contours, -1, (0, 255, 255), 2)
     colors = [
         ((0, 0, 255), "BASELINE"),
-        ((255, 255, 0), "MASKED"),
+        ((0, 255, 0), "SCORED"),
     ]
-    for prediction, (color, label) in zip((original, masked), colors):
-        point = prediction["point"]
+    points = (
+        (original["point"], colors[0]),
+        (original["scored_point"], colors[1]),
+    )
+    for point, (color, label) in points:
         cv2.drawMarker(
             placement, point, color, cv2.MARKER_CROSS, 24, 3
         )
@@ -283,7 +435,7 @@ def save_heatmap_outputs(
     )
 
 
-def make_visualization(image, mask, original, masked, name, confidence):
+def make_visualization(image, mask, original, name, confidence):
     output = image.copy()
     overlay = output.copy()
     overlay[mask] = (0, 180, 0)
@@ -293,11 +445,11 @@ def make_visualization(image, mask, original, masked, name, confidence):
                                    cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     cv2.drawContours(output, contours, -1, (0, 255, 255), 2)
 
-    for prediction, color, label in [
-        (original, (0, 0, 255), "RGB"),
-        (masked, (255, 255, 0), "MASKED"),
+    for prediction, color, label, point_key in [
+        (original, (0, 0, 255), "LPAP", "point"),
+        (original, (0, 255, 0), "SCORED", "scored_point"),
     ]:
-        x, y = prediction["point"]
+        x, y = prediction[point_key]
         cv2.drawMarker(output, (x, y), color, cv2.MARKER_CROSS, 24, 3)
         cv2.putText(output, label, (x + 10, y - 10),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
@@ -312,15 +464,146 @@ def make_visualization(image, mask, original, masked, name, confidence):
         f"Edge distance: {original['edge_distance_px']:.1f}px",
         f"Fallback: {original['fallback']}",
         "",
-        f"Masked point: {masked['point']}",
-        f"Inside mask: {masked['inside_mask']}",
-        f"Edge distance: {masked['edge_distance_px']:.1f}px",
-        f"Fallback: {masked['fallback']}",
+        f"Scored point: {original['scored_point']}",
+        f"Inside mask: {original['scored_inside_mask']}",
+        f"Edge distance: {original['scored_edge_distance_px']:.1f}px",
+        f"Score: {original['scored_value']:.3f}",
+        f"H/C/E/A: {original['scored_heatmap_score']:.2f}/"
+        f"{original['scored_contour_score']:.2f}/"
+        f"{original['scored_extremity_score']:.2f}/"
+        f"{original['scored_accessibility_score']:.2f}",
+        f"Fallback: {original['scored_fallback']}",
     ]
     for i, line in enumerate(lines):
-        cv2.putText(panel, line, (15, 28 + i * 30),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.53, (255, 255, 255), 1, cv2.LINE_AA)
+        cv2.putText(
+            panel,
+            line,
+            (10, 18 + i * 18),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.32,
+            (255, 255, 255),
+            1,
+            cv2.LINE_AA,
+        )
     return cv2.hconcat([output, panel])
+
+
+METRIC_FIELDS = [
+    "image", "configuration", "status", "yolo_confidence", "mask_found",
+    "original_x", "original_y", "original_inside_mask",
+    "original_edge_distance_px", "original_fallback",
+    "scored_x", "scored_y", "scored_inside_mask",
+    "scored_edge_distance_px", "scored_fallback", "scored_value",
+    "scored_heatmap_score", "scored_contour_score",
+    "scored_extremity_score", "scored_accessibility_score",
+    "grasp_shift_px", "error",
+]
+MANUAL_FIELDS = [
+    "image", "configuration", "method", "fabric_region",
+    "accessibility_score", "unfolding_suitability_score", "notes",
+]
+
+
+def write_csv(path, fields, rows):
+    with path.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def update_manual_evaluation(path, images):
+    """Preserve previously entered ratings for the same image and method."""
+    existing = {}
+    if path.exists():
+        with path.open(newline="", encoding="utf-8") as file:
+            for row in csv.DictReader(file):
+                existing[(row["image"], row["method"])] = row
+
+    rows = []
+    for image in images:
+        for method in ("original", "scored"):
+            old = existing.get((image.name, method), {})
+            row = {field: old.get(field, "") for field in MANUAL_FIELDS}
+            row.update(image=image.name, configuration=configuration(image.name), method=method)
+            rows.append(row)
+    write_csv(path, MANUAL_FIELDS, rows)
+
+
+def make_summary(rows):
+    valid = [row for row in rows if row["status"] == "ok"]
+    summary = {
+        "total_images": len(rows),
+        "successful_segmentations": sum(bool(row.get("mask_found")) for row in rows),
+        "successful_predictions": len(valid),
+    }
+    for method in ("original", "scored"):
+        summary[method] = {
+            "inside_mask_rate": (
+                sum(bool(row[f"{method}_inside_mask"]) for row in valid) / len(valid)
+                if valid else None
+            ),
+            "mean_edge_distance_px": (
+                float(np.mean([row[f"{method}_edge_distance_px"] for row in valid]))
+                if valid else None
+            ),
+            "fallback_count": sum(bool(row[f"{method}_fallback"]) for row in valid),
+        }
+    summary["mean_grasp_shift_px"] = (
+        float(np.mean([row["grasp_shift_px"] for row in valid])) if valid else None
+    )
+    return summary
+
+
+def evaluate_image(path, yolo, lpap, args, device, vis_dir):
+    """Process one saved RGB image and return one metrics row."""
+    row = {"image": path.name, "configuration": configuration(path.name),
+           "status": "failed", "error": ""}
+    try:
+        image = cv2.imread(str(path))
+        if image is None:
+            raise RuntimeError("Cannot read image")
+
+        mask, confidence = segment(yolo, image, args.confidence, args.device)
+        row.update(yolo_confidence=confidence, mask_found=mask is not None)
+        if mask is None:
+            row["status"] = "no_mask"
+            return row
+
+        crop_image, crop_mask, crop = crop_garment(image, mask)
+        result = evaluate_grasps(
+            lpap, crop_image, crop_mask, crop, mask, image.shape, device
+        )
+        row.update({
+            "status": "ok",
+            "original_x": result["point"][0],
+            "original_y": result["point"][1],
+            "original_inside_mask": result["inside_mask"],
+            "original_edge_distance_px": result["edge_distance_px"],
+            "original_fallback": result["fallback"],
+            "scored_x": result["scored_point"][0],
+            "scored_y": result["scored_point"][1],
+            "scored_inside_mask": result["scored_inside_mask"],
+            "scored_edge_distance_px": result["scored_edge_distance_px"],
+            "scored_fallback": result["scored_fallback"],
+            "scored_value": result["scored_value"],
+            "scored_heatmap_score": result["scored_heatmap_score"],
+            "scored_contour_score": result["scored_contour_score"],
+            "scored_extremity_score": result["scored_extremity_score"],
+            "scored_accessibility_score": result["scored_accessibility_score"],
+            "grasp_shift_px": float(np.hypot(
+                result["point"][0] - result["scored_point"][0],
+                result["point"][1] - result["scored_point"][1],
+            )),
+        })
+        comparison = make_visualization(image, mask, result, path.name, confidence)
+        cv2.imwrite(str(vis_dir / f"{path.stem}_comparison.jpg"), comparison)
+        save_heatmap_outputs(
+            image, crop_image, mask, crop_mask, crop, result, vis_dir, path.stem
+        )
+    except Exception as exc:
+        row["status"] = "failed"
+        row["error"] = str(exc)
+    return row
 
 
 def main():
@@ -338,117 +621,16 @@ def main():
 
     rows = []
     for path in images:
-        row = {"image": path.name, "configuration": configuration(path.name),
-               "status": "failed", "error": ""}
-        try:
-            image = cv2.imread(str(path))
-            if image is None:
-                raise RuntimeError("Cannot read image")
-
-            mask, confidence = segment(yolo, image, args.confidence, args.device)
-            row["yolo_confidence"] = confidence
-            row["mask_found"] = mask is not None
-
-            if mask is None:
-                row["status"] = "no_mask"
-            else:
-                input_image, input_mask, crop = crop_garment(image, mask)
-                masked_image = np.zeros_like(input_image)
-                masked_image[input_mask] = input_image[input_mask]
-
-                original = evaluate_variant(
-                    lpap, input_image, input_mask, crop, mask, image.shape, device
-                )
-                masked = evaluate_variant(
-                    lpap, masked_image, input_mask, crop, mask, image.shape, device
-                )
-
-                row["status"] = "ok"
-                for prefix, result in [("original", original), ("masked", masked)]:
-                    row[f"{prefix}_x"], row[f"{prefix}_y"] = result["point"]
-                    row[f"{prefix}_inside_mask"] = result["inside_mask"]
-                    row[f"{prefix}_edge_distance_px"] = result["edge_distance_px"]
-                    row[f"{prefix}_fallback"] = result["fallback"]
-
-                row["grasp_shift_px"] = float(np.hypot(
-                    original["point"][0] - masked["point"][0],
-                    original["point"][1] - masked["point"][1],
-                ))
-
-                visualization = make_visualization(
-                    image, mask, original, masked, path.name, confidence
-                )
-                cv2.imwrite(str(vis_dir / f"{path.stem}_comparison.jpg"), visualization)
-                save_heatmap_outputs(
-                    image,
-                    input_image,
-                    masked_image,
-                    mask,
-                    input_mask,
-                    crop,
-                    original,
-                    masked,
-                    vis_dir,
-                    path.stem,
-                )
-
-        except Exception as exc:
-            row["status"] = "failed"
-            row["error"] = str(exc)
-
+        row = evaluate_image(path, yolo, lpap, args, device, vis_dir)
         rows.append(row)
-        print(f"{path.name}: {row['status']}")
+        print(f"{path.name}: {row['status']}" +
+              (f" ({row['error']})" if row["error"] else ""))
 
-    fields = [
-        "image", "configuration", "status", "yolo_confidence", "mask_found",
-        "original_x", "original_y", "original_inside_mask",
-        "original_edge_distance_px", "original_fallback",
-        "masked_x", "masked_y", "masked_inside_mask",
-        "masked_edge_distance_px", "masked_fallback",
-        "grasp_shift_px", "error",
-    ]
-    with (args.output_dir / "metrics.csv").open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=fields)
-        writer.writeheader()
-        writer.writerows(rows)
-
-    manual_path = args.output_dir / "manual_evaluation.csv"
-    manual_fields = [
-        "image", "configuration", "method", "fabric_region",
-        "accessibility_score", "unfolding_suitability_score", "notes",
-    ]
-    existing = {}
-    if manual_path.exists():
-        with manual_path.open(newline="", encoding="utf-8") as f:
-            for row in csv.DictReader(f):
-                existing[(row["image"], row["method"])] = row
-    manual_rows = []
-    for path in images:
-        for method in ("original", "masked"):
-            key = (path.name, method)
-            row = {field: existing.get(key, {}).get(field, "") for field in manual_fields}
-            row["image"], row["configuration"], row["method"] = (
-                path.name, configuration(path.name), method
-            )
-            manual_rows.append(row)
-    with manual_path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=manual_fields)
-        writer.writeheader()
-        writer.writerows(manual_rows)
-
-    valid = [r for r in rows if r["status"] == "ok"]
-    summary = {"total_images": len(rows), "successful_segmentations": sum(
-        bool(r.get("mask_found")) for r in rows),
-               "successful_predictions": len(valid)}
-    for variant in ("original", "masked"):
-        summary[variant] = {
-            "inside_mask_rate": (sum(bool(r[f"{variant}_inside_mask"]) for r in valid) / len(valid)) if valid else None,
-            "mean_edge_distance_px": float(np.mean([r[f"{variant}_edge_distance_px"] for r in valid])) if valid else None,
-            "fallback_count": sum(bool(r[f"{variant}_fallback"]) for r in valid),
-        }
-    summary["mean_grasp_shift_px"] = float(np.mean([r["grasp_shift_px"] for r in valid])) if valid else None
-    with (args.output_dir / "summary.json").open("w", encoding="utf-8") as f:
-        json.dump(summary, f, indent=2)
+    write_csv(args.output_dir / "metrics.csv", METRIC_FIELDS, rows)
+    update_manual_evaluation(args.output_dir / "manual_evaluation.csv", images)
+    summary = make_summary(rows)
+    with (args.output_dir / "summary.json").open("w", encoding="utf-8") as file:
+        json.dump(summary, file, indent=2)
     print(f"Saved results to {args.output_dir}")
 
 
