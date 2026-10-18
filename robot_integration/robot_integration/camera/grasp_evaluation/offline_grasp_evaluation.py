@@ -4,44 +4,59 @@ import argparse
 import csv
 import json
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
 import numpy as np
-import torch
 from scipy.ndimage import distance_transform_edt
+import torch
 from ultralytics import YOLO
+
+try:
+    from robot_integration.camera.grasp_selection import (
+        ACCESSIBILITY_WEIGHT,
+        CFG,
+        CROP_MARGIN,
+        EDGE_SIGMA,
+        EXTREMITY_WEIGHT,
+        HEATMAP_THRESHOLD,
+        HEATMAP_WEIGHT,
+        INPUT_SIZE,
+        MIN_EDGE_DISTANCE,
+        PREFERRED_EDGE_DISTANCE,
+        contour_protrusion_score,
+        crop_depth,
+        depth_scores,
+        eligible_pixels,
+        garment_extremity_score,
+        select_depth_scored_grasp,
+        select_lpap_grasp,
+        select_scored_grasp,
+    )
+except ModuleNotFoundError:
+    from grasp_selection import (
+        ACCESSIBILITY_WEIGHT,
+        CFG,
+        CROP_MARGIN,
+        EDGE_SIGMA,
+        EXTREMITY_WEIGHT,
+        HEATMAP_THRESHOLD,
+        HEATMAP_WEIGHT,
+        INPUT_SIZE,
+        MIN_EDGE_DISTANCE,
+        PREFERRED_EDGE_DISTANCE,
+        contour_protrusion_score,
+        crop_depth,
+        depth_scores,
+        eligible_pixels,
+        garment_extremity_score,
+        select_depth_scored_grasp,
+        select_lpap_grasp,
+        select_scored_grasp,
+    )
 
 EVALUATION_DIR = Path(__file__).resolve().parent
 CAMERA_DIR = EVALUATION_DIR.parent
-
-
-@dataclass(frozen=True)
-class Settings:
-    input_size: int = 320
-    crop_margin: float = 1.5
-    heatmap_threshold: float = 0.1
-    min_edge_distance: float = 8.0
-    preferred_edge_distance: float = 24.0
-    edge_sigma: float = 22.0
-    heatmap_weight: float = 0.35
-    contour_weight: float = 0.15
-    extremity_weight: float = 0.10
-    accessibility_weight: float = 0.40
-
-
-CFG = Settings()
-INPUT_SIZE = CFG.input_size
-CROP_MARGIN = CFG.crop_margin
-HEATMAP_THRESHOLD = CFG.heatmap_threshold
-MIN_EDGE_DISTANCE = CFG.min_edge_distance
-PREFERRED_EDGE_DISTANCE = CFG.preferred_edge_distance
-EDGE_SIGMA = CFG.edge_sigma
-HEATMAP_WEIGHT = CFG.heatmap_weight
-CONTOUR_WEIGHT = CFG.contour_weight
-EXTREMITY_WEIGHT = CFG.extremity_weight
-ACCESSIBILITY_WEIGHT = CFG.accessibility_weight
 
 
 def parse_args():
@@ -53,6 +68,17 @@ def parse_args():
     p.add_argument("--device", default="cpu")
     p.add_argument("--confidence", type=float, default=0.25)
     p.add_argument("--limit", type=int, default=None)
+    p.add_argument(
+        "--use-depth",
+        action="store_true",
+        help="Evaluate the depth-augmented grasp scorer when matching depth exists.",
+    )
+    p.add_argument(
+        "--depth-raised-side",
+        choices=("near", "far"),
+        default="near",
+        help="Whether smaller or larger depth values indicate raised fabric.",
+    )
     return p.parse_args()
 
 
@@ -68,9 +94,16 @@ def load_lpap(path, device):
 
 
 def get_images(folder):
+    if folder.name == "rgb":
+        image_dir = folder
+    elif (folder / "rgb").is_dir():
+        image_dir = folder / "rgb"
+    else:
+        image_dir = folder
+
     excluded = ("_depth", "_segmentation", "stopping_condition_comparison")
     return [
-        p for p in sorted(folder.iterdir())
+        p for p in sorted(image_dir.iterdir())
         if p.is_file()
         and p.suffix.lower() in {".jpg", ".jpeg", ".png"}
         and not any(x in p.stem.lower() for x in excluded)
@@ -138,150 +171,33 @@ def heatmap_prediction(model, image, device):
     with torch.inference_mode():
         return model(tensor)[0, 0].detach().cpu().numpy()
 
-# ---------------------------------------------- Original lpap-----------------------------------------------------------
+def matching_depth_path(image_path):
+    """Find the depth image matching an RGB image."""
+    if image_path.parent.name == "rgb":
+        depth_dir = image_path.parent.parent / "depth"
+        candidate = depth_dir / image_path.name
+        if candidate.is_file():
+            return candidate
 
-def select_lpap_grasp(heatmap, mask):
-    distance = distance_transform_edt(mask)
-    edge_score = np.exp(-0.5 * ((distance - PREFERRED_EDGE_DISTANCE) / EDGE_SIGMA) ** 2)
-    coords = np.argwhere(mask)
-    center = coords.mean(axis=0)
-    yy, xx = np.indices(mask.shape)
-    center_distance = np.hypot(yy - center[0], xx - center[1])
-    center_score = center_distance / max(float(center_distance[mask].max()), 1.0)
+    stem = image_path.stem.removesuffix("_rgb")
+    for suffix in (".png", ".tiff", ".tif", ".exr", ".npy"):
+        candidate = image_path.with_name(f"{stem}_depth{suffix}")
+        if candidate.is_file():
+            return candidate
+    return None
 
-    score = np.maximum(heatmap, 0) * edge_score * (0.75 + 0.25 * center_score)
-    allowed, fallback = eligible_pixels(heatmap, mask, distance)
 
-    index = int(np.argmax(np.where(allowed, score, -np.inf)))
-    y, x = np.unravel_index(index, heatmap.shape)
-    return int(x), int(y), fallback
-
-# ------------------------------------------------------------------------------------------------------------------------
-
-# -----------------------------------------------Scored Approach--------------------------------------------------------
-
-def contour_protrusion_score(mask):
-    """Return a normalized score map for inward-facing contour protrusions."""
-    contours, _ = cv2.findContours(
-        mask.astype(np.uint8),
-        cv2.RETR_EXTERNAL,
-        cv2.CHAIN_APPROX_NONE,
+def load_depth(path):
+    depth = (
+        np.load(path)
+        if path.suffix.lower() == ".npy"
+        else cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
     )
-    score = np.zeros(mask.shape, dtype=np.float32)
-    if not contours:
-        return score
-
-    center = np.argwhere(mask).mean(axis=0)
-    for contour in contours:
-        points = contour[:, 0, :].astype(np.float32)
-        if len(points) < 11:
-            continue
-
-        step = max(3, min(8, len(points) // 20))
-        for index, point in enumerate(points):
-            before = points[(index - step) % len(points)] - point
-            after = points[(index + step) % len(points)] - point
-            denominator = np.linalg.norm(before) * np.linalg.norm(after)
-            if denominator == 0:
-                continue
-
-            cosine = np.clip(np.dot(before, after) / denominator, -1.0, 1.0)
-            sharpness = float((np.pi - np.arccos(cosine)) / np.pi)
-            if sharpness <= 0:
-                continue
-
-            # Move the contour point inward so the score cannot select the edge itself.
-            point_yx = np.array([point[1], point[0]], dtype=np.float32)
-            direction = center - point_yx
-            norm = np.linalg.norm(direction)
-            if norm == 0:
-                continue
-            target = point_yx + direction / norm * PREFERRED_EDGE_DISTANCE
-            target_y, target_x = np.rint(target).astype(int)
-            if not (
-                0 <= target_y < mask.shape[0]
-                and 0 <= target_x < mask.shape[1]
-                and mask[target_y, target_x]
-            ):
-                continue
-
-            radius = max(4.0, PREFERRED_EDGE_DISTANCE / 2.0)
-            y0 = max(0, int(target_y - radius))
-            y1 = min(mask.shape[0], int(target_y + radius + 1))
-            x0 = max(0, int(target_x - radius))
-            x1 = min(mask.shape[1], int(target_x + radius + 1))
-            yy, xx = np.ogrid[y0:y1, x0:x1]
-            influence = np.exp(
-                -0.5 * ((yy - target_y) ** 2 + (xx - target_x) ** 2)
-                / (radius * radius)
-            )
-            score[y0:y1, x0:x1] = np.maximum(
-                score[y0:y1, x0:x1],
-                influence.astype(np.float32) * sharpness,
-            )
-
-    maximum = float(score.max())
-    return score / maximum if maximum > 0 else score
+    if depth is None or depth.ndim != 2:
+        raise RuntimeError(f"Invalid single-channel depth image: {path}")
+    return depth.astype(np.float32)
 
 
-def garment_extremity_score(mask):
-    """Score pixels by their normalized distance from the garment centroid."""
-    coordinates = np.argwhere(mask)
-    score = np.zeros(mask.shape, dtype=np.float32)
-    if coordinates.size == 0:
-        return score
-
-    center_yx = coordinates.mean(axis=0)
-    yy, xx = np.indices(mask.shape)
-    radial_distance = np.hypot(yy - center_yx[0], xx - center_yx[1])
-    maximum = float(radial_distance[mask].max())
-    if maximum > 0:
-        score[mask] = radial_distance[mask] / maximum
-    return score
-
-
-def eligible_pixels(heatmap, mask, distance):
-    """Use the same heatmap threshold and fallback policy for both selectors."""
-    eligible = mask & (distance >= MIN_EDGE_DISTANCE)
-    thresholded = eligible & (heatmap > HEATMAP_THRESHOLD)
-    if thresholded.any():
-        return thresholded, False
-    if eligible.any():
-        return eligible, True
-    return mask, True
-
-
-def select_scored_grasp(heatmap, mask):
-    """Rank LPAP pixels using RGB mask geometry (no depth)."""
-    distance = distance_transform_edt(mask)
-    positive = np.maximum(heatmap.astype(np.float32), 0.0)
-    maximum = float(positive[mask].max())
-    heatmap_score = positive / maximum if maximum > 0 else np.zeros_like(positive)
-    contour_score = contour_protrusion_score(mask)
-    extremity_score = garment_extremity_score(mask)
-    accessibility_score = np.clip(
-        distance / max(PREFERRED_EDGE_DISTANCE, 1.0), 0.0, 1.0
-    ).astype(np.float32)
-
-    score = (
-        HEATMAP_WEIGHT * heatmap_score
-        + CONTOUR_WEIGHT * contour_score
-        + EXTREMITY_WEIGHT * extremity_score
-        + ACCESSIBILITY_WEIGHT * accessibility_score
-    )
-    allowed, fallback = eligible_pixels(heatmap, mask, distance)
-    index = int(np.argmax(np.where(allowed, score, -np.inf)))
-    y, x = np.unravel_index(index, score.shape)
-    return {
-        "x": int(x), "y": int(y), "fallback": fallback,
-        "score": float(score[y, x]),
-        "heatmap_score": float(heatmap_score[y, x]),
-        "contour_score": float(contour_score[y, x]),
-        "extremity_score": float(extremity_score[y, x]),
-        "accessibility_score": float(accessibility_score[y, x]),
-    }
-
-# ----------------------------------------------------------------------------------------------------------
 def to_image_point(x, y, crop, shape):
     x0, y0, side = crop
     h, w = shape[:2]
@@ -290,11 +206,25 @@ def to_image_point(x, y, crop, shape):
     return px, py
 
 
-def evaluate_grasps(model, crop_image, crop_mask, crop, full_mask, image_shape, device):
-    """Run LPAP once, evaluate both selectors, and project to RGB coordinates."""
+def evaluate_grasps(
+    model,
+    crop_image,
+    crop_mask,
+    crop,
+    full_mask,
+    image_shape,
+    device,
+    depth_features=None,
+):
+    """Run LPAP once and project baseline, RGB, and optional depth points."""
     heatmap = heatmap_prediction(model, crop_image, device)
     ox, oy, original_fallback = select_lpap_grasp(heatmap, crop_mask)
     scored = select_scored_grasp(heatmap, crop_mask)
+    depth_scored = None
+    if depth_features is not None:
+        depth_scored = select_depth_scored_grasp(
+            heatmap, crop_mask, depth_features[0], depth_features[1]
+        )
     original_point = to_image_point(ox, oy, crop, image_shape)
     scored_point = to_image_point(scored["x"], scored["y"], crop, image_shape)
     full_distance = distance_transform_edt(full_mask)
@@ -306,7 +236,7 @@ def evaluate_grasps(model, crop_image, crop_mask, crop, full_mask, image_shape, 
 
     inside, edge_distance = point_metrics(original_point)
     scored_inside, scored_edge_distance = point_metrics(scored_point)
-    return {
+    result = {
         "point": original_point,
         "inside_mask": inside,
         "edge_distance_px": edge_distance,
@@ -322,6 +252,29 @@ def evaluate_grasps(model, crop_image, crop_mask, crop, full_mask, image_shape, 
         "scored_accessibility_score": scored["accessibility_score"],
         "heatmap": heatmap,
     }
+    if depth_scored is not None:
+        depth_point = to_image_point(
+            depth_scored["x"], depth_scored["y"], crop, image_shape
+        )
+        depth_inside, depth_edge_distance = point_metrics(depth_point)
+        result.update({
+            "depth_scored_point": depth_point,
+            "depth_scored_inside_mask": depth_inside,
+            "depth_scored_edge_distance_px": depth_edge_distance,
+            "depth_scored_fallback": depth_scored["fallback"],
+            "depth_scored_value": depth_scored["score"],
+            "depth_scored_heatmap_score": depth_scored["heatmap_score"],
+            "depth_scored_contour_score": depth_scored["contour_score"],
+            "depth_scored_extremity_score": depth_scored["extremity_score"],
+            "depth_scored_accessibility_score": depth_scored["accessibility_score"],
+            "depth_scored_height_score": depth_scored["height_score"],
+            "depth_scored_fold_score": depth_scored["fold_score"],
+            "depth_grasp_shift_px": float(np.hypot(
+                original_point[0] - depth_point[0],
+                original_point[1] - depth_point[1],
+            )),
+        })
+    return result
 
 
 def heatmap_color(heatmap, allowed=None):
@@ -421,6 +374,8 @@ def save_heatmap_outputs(
         (original["point"], colors[0]),
         (original["scored_point"], colors[1]),
     )
+    if "depth_scored_point" in original:
+        points += ((original["depth_scored_point"], ((255, 0, 0), "DEPTH")),)
     for point, (color, label) in points:
         cv2.drawMarker(
             placement, point, color, cv2.MARKER_CROSS, 24, 3
@@ -445,10 +400,15 @@ def make_visualization(image, mask, original, name, confidence):
                                    cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     cv2.drawContours(output, contours, -1, (0, 255, 255), 2)
 
-    for prediction, color, label, point_key in [
+    point_specs = [
         (original, (0, 0, 255), "LPAP", "point"),
         (original, (0, 255, 0), "SCORED", "scored_point"),
-    ]:
+    ]
+    if "depth_scored_point" in original:
+        point_specs.append(
+            (original, (255, 0, 0), "DEPTH", "depth_scored_point")
+        )
+    for prediction, color, label, point_key in point_specs:
         x, y = prediction[point_key]
         cv2.drawMarker(output, (x, y), color, cv2.MARKER_CROSS, 24, 3)
         cv2.putText(output, label, (x + 10, y - 10),
@@ -474,6 +434,21 @@ def make_visualization(image, mask, original, name, confidence):
         f"{original['scored_accessibility_score']:.2f}",
         f"Fallback: {original['scored_fallback']}",
     ]
+    if "depth_scored_point" in original:
+        lines.extend([
+            "",
+            f"Depth point: {original['depth_scored_point']}",
+            f"Inside mask: {original['depth_scored_inside_mask']}",
+            f"Edge distance: {original['depth_scored_edge_distance_px']:.1f}px",
+            f"Score: {original['depth_scored_value']:.3f}",
+            f"H/C/E/A: {original['depth_scored_heatmap_score']:.2f}/"
+            f"{original['depth_scored_contour_score']:.2f}/"
+            f"{original['depth_scored_extremity_score']:.2f}/"
+            f"{original['depth_scored_accessibility_score']:.2f}",
+            f"Z/F: {original['depth_scored_height_score']:.2f}/"
+            f"{original['depth_scored_fold_score']:.2f}",
+            f"Fallback: {original['depth_scored_fallback']}",
+        ])
     for i, line in enumerate(lines):
         cv2.putText(
             panel,
@@ -497,6 +472,13 @@ METRIC_FIELDS = [
     "scored_heatmap_score", "scored_contour_score",
     "scored_extremity_score", "scored_accessibility_score",
     "grasp_shift_px", "error",
+    "depth_available", "depth_error",
+    "depth_scored_x", "depth_scored_y", "depth_scored_inside_mask",
+    "depth_scored_edge_distance_px", "depth_scored_fallback",
+    "depth_scored_value", "depth_scored_heatmap_score",
+    "depth_scored_contour_score", "depth_scored_extremity_score",
+    "depth_scored_accessibility_score", "depth_scored_height_score",
+    "depth_scored_fold_score", "depth_grasp_shift_px",
 ]
 MANUAL_FIELDS = [
     "image", "configuration", "method", "fabric_region",
@@ -521,7 +503,7 @@ def update_manual_evaluation(path, images):
 
     rows = []
     for image in images:
-        for method in ("original", "scored"):
+        for method in ("original", "scored", "depth_scored"):
             old = existing.get((image.name, method), {})
             row = {field: old.get(field, "") for field in MANUAL_FIELDS}
             row.update(image=image.name, configuration=configuration(image.name), method=method)
@@ -536,17 +518,24 @@ def make_summary(rows):
         "successful_segmentations": sum(bool(row.get("mask_found")) for row in rows),
         "successful_predictions": len(valid),
     }
-    for method in ("original", "scored"):
+    for method in ("original", "scored", "depth_scored"):
+        available = [
+            row for row in valid
+            if method != "depth_scored" or row.get("depth_available")
+        ]
         summary[method] = {
             "inside_mask_rate": (
-                sum(bool(row[f"{method}_inside_mask"]) for row in valid) / len(valid)
-                if valid else None
+                sum(bool(row[f"{method}_inside_mask"]) for row in available)
+                / len(available) if available else None
             ),
             "mean_edge_distance_px": (
-                float(np.mean([row[f"{method}_edge_distance_px"] for row in valid]))
-                if valid else None
+                float(np.mean([
+                    row[f"{method}_edge_distance_px"] for row in available
+                ])) if available else None
             ),
-            "fallback_count": sum(bool(row[f"{method}_fallback"]) for row in valid),
+            "fallback_count": sum(
+                bool(row[f"{method}_fallback"]) for row in available
+            ),
         }
     summary["mean_grasp_shift_px"] = (
         float(np.mean([row["grasp_shift_px"] for row in valid])) if valid else None
@@ -570,8 +559,40 @@ def evaluate_image(path, yolo, lpap, args, device, vis_dir):
             return row
 
         crop_image, crop_mask, crop = crop_garment(image, mask)
+        depth_features = None
+        depth_available = False
+        depth_error = ""
+        if args.use_depth:
+            try:
+                depth_path = matching_depth_path(path)
+                if depth_path is None:
+                    depth_error = "No matching depth file"
+                else:
+                    depth = load_depth(depth_path)
+                    if depth.shape != image.shape[:2]:
+                        depth = cv2.resize(
+                            depth,
+                            (image.shape[1], image.shape[0]),
+                            interpolation=cv2.INTER_NEAREST,
+                        )
+                    depth_features = depth_scores(
+                        crop_depth(depth, crop),
+                        crop_mask,
+                        args.depth_raised_side,
+                    )
+                    depth_available = True
+            except Exception as exc:
+                depth_features = None
+                depth_error = f"Invalid depth: {exc}"
         result = evaluate_grasps(
-            lpap, crop_image, crop_mask, crop, mask, image.shape, device
+            lpap,
+            crop_image,
+            crop_mask,
+            crop,
+            mask,
+            image.shape,
+            device,
+            depth_features=depth_features,
         )
         row.update({
             "status": "ok",
@@ -594,7 +615,25 @@ def evaluate_image(path, yolo, lpap, args, device, vis_dir):
                 result["point"][0] - result["scored_point"][0],
                 result["point"][1] - result["scored_point"][1],
             )),
+            "depth_available": depth_available,
+            "depth_error": depth_error,
         })
+        if depth_available:
+            row.update({
+                "depth_scored_x": result["depth_scored_point"][0],
+                "depth_scored_y": result["depth_scored_point"][1],
+                "depth_scored_inside_mask": result["depth_scored_inside_mask"],
+                "depth_scored_edge_distance_px": result["depth_scored_edge_distance_px"],
+                "depth_scored_fallback": result["depth_scored_fallback"],
+                "depth_scored_value": result["depth_scored_value"],
+                "depth_scored_heatmap_score": result["depth_scored_heatmap_score"],
+                "depth_scored_contour_score": result["depth_scored_contour_score"],
+                "depth_scored_extremity_score": result["depth_scored_extremity_score"],
+                "depth_scored_accessibility_score": result["depth_scored_accessibility_score"],
+                "depth_scored_height_score": result["depth_scored_height_score"],
+                "depth_scored_fold_score": result["depth_scored_fold_score"],
+                "depth_grasp_shift_px": result["depth_grasp_shift_px"],
+            })
         comparison = make_visualization(image, mask, result, path.name, confidence)
         cv2.imwrite(str(vis_dir / f"{path.stem}_comparison.jpg"), comparison)
         save_heatmap_outputs(

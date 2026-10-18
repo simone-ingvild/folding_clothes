@@ -13,7 +13,7 @@ class UnfoldingStopCondition:
 
     def __init__(
         self,
-        solidity_threshold=0.90,
+        solidity_threshold=0.93,
         height_spread_threshold_mm=20.0,
         required_stable_frames=5,
     ):
