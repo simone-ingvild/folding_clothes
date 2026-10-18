@@ -1,0 +1,79 @@
+{
+  "status": "PROVISIONAL_NOT_VALIDATED_FOR_ROBOT_MOTION",
+  "transform_direction": "camera_optical_to_robot_base",
+  "transform_matrix": [
+    [
+      -0.6576183516987628,
+      0.7081146315404969,
+      -0.2571220957196579,
+      0.47955387555060375
+    ],
+    [
+      0.651947839143177,
+      0.7059511867444752,
+      0.2767615164191181,
+      -0.8208965422055916
+    ],
+    [
+      0.37749452783523185,
+      0.01437325754079451,
+      -0.9259002597051809,
+      1.0531239618996913
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "point_residuals_m": {
+    "A": 0.01349973783114121,
+    "B": 0.012210728697132878,
+    "C": 0.016460046446787117,
+    "D": 0.014878564930626474
+  },
+  "rms_residual_m": 0.014349648429924918,
+  "camera_intrinsics": {
+    "fx": 605.9869995,
+    "fy": 605.3157959,
+    "cx": 309.2032166,
+    "cy": 240.6232452
+  },
+  "camera_measurements": {
+    "A": {
+      "pixel": [
+        99,
+        89
+      ],
+      "depth_m": 0.99
+    },
+    "B": {
+      "pixel": [
+        436,
+        118
+      ],
+      "depth_m": 1.234
+    },
+    "C": {
+      "pixel": [
+        96,
+        398
+      ],
+      "depth_m": 0.994
+    },
+    "D": {
+      "pixel": [
+        435,
+        370
+      ],
+      "depth_m": 1.234
+    }
+  },
+  "assumptions": [
+    "Each image point corresponds to its named robot waypoint.",
+    "Robot positions are TCP poses reported by the UR5e controller.",
+    "TCP-to-cardboard point correspondence has not been independently validated.",
+    "Four points are used for fitting, so this is not independent validation."
+  ]
+}

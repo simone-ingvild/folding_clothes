@@ -23,7 +23,6 @@ def make_camera_info(frame_id=CAMERA_FRAME):
         600.0, 0.0, 320.0, 0.0,
         0.0, 600.0, 240.0, 0.0,
         0.0, 0.0, 1.0, 0.0,
-        0.0, 0.0, 0.0, 1.0,
     ]
     return camera_info
 
@@ -131,7 +130,7 @@ class TestGraspPointPipeline(unittest.TestCase):
         self.add_depth_and_grasp()
         self.assertIsNotNone(self.node.pending_grasp)
 
-        self.node.pending_grasp["received_time_ns"] -= 3_000_000_000
+        self.node.pending_grasp["received_monotonic"] -= 3.0
         self.node.process_grasp_point()
 
         self.assertIsNone(self.node.pending_grasp)
