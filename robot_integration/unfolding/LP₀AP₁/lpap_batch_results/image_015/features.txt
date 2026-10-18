@@ -1,0 +1,11 @@
+source_image: image_015.png
+camera_width: 640
+camera_height: 480
+unfolding_status: CONTINUE
+garment_area_pixels: 21191.000000
+garment_area_fraction: 0.068981
+silhouette_compactness: 0.550244
+texture_mean_intensity: 139.341560
+texture_std_intensity: 26.003858
+texture_laplacian_variance: 799.733577
+texture_edge_density: 0.137842

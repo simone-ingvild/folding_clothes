@@ -7,10 +7,10 @@
     "mean_edge_distance_px": 15.549022063509561,
     "fallback_count": 9
   },
-  "masked": {
+  "scored": {
     "inside_mask_rate": 1.0,
-    "mean_edge_distance_px": 11.38528543291333,
-    "fallback_count": 0
+    "mean_edge_distance_px": 20.502709390373226,
+    "fallback_count": 9
   },
-  "mean_grasp_shift_px": 40.06895467536884
+  "mean_grasp_shift_px": 40.01618589387847
 }
