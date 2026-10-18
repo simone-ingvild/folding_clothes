@@ -73,6 +73,8 @@ Wait for `RealSense Node Is Up!` and messages confirming RGB8 and Z16 streams at
 
 Depth-to-color alignment is deliberately disabled in this known-working configuration. The RGB and depth images are not guaranteed to correspond pixel-for-pixel.
 
+Configuration required for 3D grasp estimation: The grasp_point_pipeline.py node subscribes to /camera/camera/aligned_depth_to_color/image_raw and requires depth aligned to the RGB image. When testing this pipeline with the physical camera, launch the RealSense driver with align_depth.enable:=true instead of false. This configuration has not yet been verified on the hardware. Keep the known-working configuration above for troubleshooting.
+
 ## 5. Verify both streams
 
 In the existing **`workspace`** terminal, source ROS if necessary:

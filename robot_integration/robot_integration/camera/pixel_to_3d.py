@@ -1,4 +1,4 @@
-
+import math
 from sensor_msgs.msg import CameraInfo
 
 
@@ -17,8 +17,11 @@ def pixel_to_3d(u, v, depth, fx, fy, cx, cy):
         x, y, z: 3D coordinates in metres
     """
 
-    if depth <= 0:
-        raise ValueError("Depth must be positive")
+    if not math.isfinite(depth) or depth <= 0:
+        raise ValueError("Depth must be finite and positive")
+
+    if not all(math.isfinite(value) for value in (u, v, fx, fy, cx, cy)):
+        raise ValueError("Pixel coordinates and camera intrinsics must be finite")
 
     if fx <= 0 or fy <= 0:
         raise ValueError("Focal lengths must be positive")

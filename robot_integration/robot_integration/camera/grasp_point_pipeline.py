@@ -25,6 +25,7 @@ class GraspPointPipeline(Node):
 
         # Latest grasp prediction
         self.pending_grasp = None
+        self._camera_grasp_published = False
 
         # Camera calibration
         self.camera_info = None
@@ -39,6 +40,12 @@ class GraspPointPipeline(Node):
         self.robot_grasp_publisher = self.create_publisher(
             PointStamped,
             "/folding/grasp_point",
+            10,
+        )
+
+        self.camera_grasp_publisher = self.create_publisher(
+            PointStamped,
+            "/folding/grasp_point_camera",
             10,
         )
 
@@ -106,12 +113,16 @@ class GraspPointPipeline(Node):
             )
             return
 
+        # Reset publication status for each new grasp prediction
+        self._camera_grasp_published = False
+
         # Retain the original RGB capture timestamp
         self.pending_grasp = {
             "u": int(u),
             "v": int(v),
             "stamp_ns": stamp_ns,
             "frame_id": msg.header.frame_id,
+            "received_time_ns": self.get_clock().now().nanoseconds,
         }
 
     def camera_info_callback(self, msg):
@@ -154,10 +165,23 @@ class GraspPointPipeline(Node):
         if self.pending_grasp is None:
             return
 
-        if self.camera_info is None:
+        grasp = self.pending_grasp
+
+        # Discard predictions that have been pending for over 2 seconds.
+        elapsed_ns = (
+            self.get_clock().now().nanoseconds
+            - grasp["received_time_ns"]
+        )
+
+        if elapsed_ns > 2_000_000_000:
+            self.get_logger().warning(
+                "Discarding stale grasp prediction (>2 seconds)."
+            )
+            self.pending_grasp = None
             return
 
-        grasp = self.pending_grasp
+        if self.camera_info is None:
+            return
 
         # Match depth to the original RGB capture time
         depth_msg = self.find_matching_depth(
@@ -247,6 +271,11 @@ class GraspPointPipeline(Node):
             camera_point.point.x = float(x)
             camera_point.point.y = float(y)
             camera_point.point.z = float(z)
+
+            # Publish the validated 3D grasp point in the camera optical frame.
+            if not self._camera_grasp_published:
+                self.camera_grasp_publisher.publish(camera_point)
+                self._camera_grasp_published = True
 
             # Step 2: Camera -> robot base coordinates
             # Uses latest TF2 transform.
