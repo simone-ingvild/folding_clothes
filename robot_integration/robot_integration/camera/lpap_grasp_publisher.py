@@ -33,6 +33,7 @@ MIN_PICK_EDGE_DISTANCE = 8
 PREFERRED_PICK_EDGE_DISTANCE = 24
 PICK_EDGE_SIGMA = 22
 DEVICE = torch.device("cpu")
+VISUALIZATION_WINDOW = "RealSense - LPAP Grasp Prediction"
 
 
 def detect_garment(yolo, image):
@@ -210,6 +211,12 @@ class LPAPGraspPublisher(Node):
 
         self.bridge = CvBridge()
         self.processing = False
+        self.show_visualization = bool(
+            self.declare_parameter(
+                "show_visualization",
+                False,
+            ).value
+        )
 
         # Experimental unfolding stopping condition.
         self.stop_condition = UnfoldingStopCondition()
@@ -283,6 +290,62 @@ class LPAPGraspPublisher(Node):
             "Waiting for RealSense RGB and aligned depth images..."
         )
 
+    def show_debug_visualization(self, image, mask=None, u=None, v=None):
+        if not self.show_visualization:
+            return
+
+        try:
+            visualization = np.ascontiguousarray(image.copy())
+            if mask is not None:
+                contours, _ = cv2.findContours(
+                    mask.astype(np.uint8),
+                    cv2.RETR_EXTERNAL,
+                    cv2.CHAIN_APPROX_SIMPLE,
+                )
+                cv2.drawContours(
+                    visualization,
+                    contours,
+                    -1,
+                    (0, 255, 0),
+                    2,
+                )
+
+            if u is not None and v is not None:
+                cv2.drawMarker(
+                    visualization,
+                    (u, v),
+                    (0, 0, 255),
+                    markerType=cv2.MARKER_CROSS,
+                    markerSize=25,
+                    thickness=3,
+                )
+                cv2.putText(
+                    visualization,
+                    f"LPAP grasp: ({u}, {v})",
+                    (max(0, u + 10), max(25, v - 10)),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.7,
+                    (0, 0, 255),
+                    2,
+                )
+            cv2.imshow(VISUALIZATION_WINDOW, visualization)
+            cv2.waitKey(1)
+        except Exception as exc:
+            self.get_logger().warning(
+                f"Visualization update failed: {exc}"
+            )
+
+    def close_debug_visualization(self):
+        if not self.show_visualization:
+            return
+
+        try:
+            cv2.destroyWindow(VISUALIZATION_WINDOW)
+        except Exception as exc:
+            self.get_logger().warning(
+                f"Visualization shutdown failed: {exc}"
+            )
+
     def depth_callback(self, msg):
         try:
             depth = self.bridge.imgmsg_to_cv2(
@@ -320,6 +383,7 @@ class LPAPGraspPublisher(Node):
             mask = detect_garment(self.yolo, image)
 
             if mask is None:
+                self.show_debug_visualization(image)
                 self.stop_condition.reset()
                 status_msg = String()
                 status_msg.data = "INVALID"
@@ -478,6 +542,8 @@ class LPAPGraspPublisher(Node):
 
             self.grasp_publisher.publish(grasp_msg)
 
+            self.show_debug_visualization(image, mask, u, v)
+
             self.get_logger().info(
                 f"YOLO + LPAP grasp pixel: ({u}, {v}) "
                 f"[{method}]"
@@ -501,6 +567,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        node.close_debug_visualization()
         node.destroy_node()
         rclpy.shutdown()
 

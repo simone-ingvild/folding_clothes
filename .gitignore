@@ -3,7 +3,9 @@ install/
 log/
 __pycache__/
 *.pyc
-build/
-install/
-log/
-__pycache__/
+
+# Dataset files
+tshirt_dataset/
+empty_surface_reference/
+depth_analysis/
+tshirt_rgbd_dataset_50.zip
