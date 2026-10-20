@@ -9,7 +9,6 @@ from lerobot.scripts.lerobot_record import make_default_processors, record_loop
 
 ROBOT_IP = "192.168.1.101"
 DATASET_ID = "favn/UR5E_FOLDING_SHIRT"
-
 NUM_EPISODES = 5
 FPS = 30
 EPISODE_TIME_SEC = 60
