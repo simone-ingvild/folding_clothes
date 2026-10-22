@@ -6,7 +6,7 @@ from rclpy.node import Node
 from std_msgs.msg import String
 
 
-class ManualPromter(Node):
+class ManualPrompter(Node):
 
     def __init__(self):
         super().__init__('manual_promter')
@@ -22,9 +22,9 @@ class ManualPromter(Node):
 def main(args=None):
     rclpy.init(args=args)
 
-    manual_promter = ManualPromter()
+    manual_prompter = ManualPrompter()
 
-    rclpy.spin_once(manual_promter, timeout_sec=0.1)
+    rclpy.spin_once(manual_prompter, timeout_sec=0.1)
 
     while rclpy.ok():
         user_input = input("Enter a message to publish (or 'exit' to quit): ")
@@ -32,10 +32,10 @@ def main(args=None):
             break
         msg = String()
         msg.data = user_input
-        manual_promter.publisher_.publish(msg)
-        manual_promter.get_logger().info(f'Publishing: "{msg.data}"')
+        manual_prompter.publisher_.publish(msg)
+        manual_prompter.get_logger().info(f'Publishing: "{msg.data}"')
 
-    manual_promter.destroy_node()
+    manual_prompter.destroy_node()
     rclpy.shutdown()
 
 
