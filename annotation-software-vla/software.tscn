@@ -1,0 +1,66 @@
+[gd_scene format=3 uid="uid://bpeu6cy87dmrx"]
+
+[ext_resource type="Texture2D" uid="uid://c7pog1dwxkuf3" path="res://chromatic-camouflage (7).png" id="1_7xr1p"]
+[ext_resource type="Texture2D" uid="uid://b4mgvyr5kcs27" path="res://image_001.png" id="1_evxwj"]
+[ext_resource type="Script" uid="uid://w4kxrgkkssq6" path="res://control_interface.gd" id="1_q43uj"]
+[ext_resource type="Script" uid="uid://dir0kmovxbnvh" path="res://scripts/sprite_2d.gd" id="2_7xr1p"]
+
+[node name="ControlInterface" type="Node2D" unique_id=1593188171]
+script = ExtResource("1_q43uj")
+
+[node name="Parallax2D" type="Parallax2D" parent="." unique_id=1884455652]
+repeat_size = Vector2(960, 960)
+autoscroll = Vector2(10, 20)
+
+[node name="Background" type="TextureRect" parent="Parallax2D" unique_id=169926339]
+offset_right = 1155.0
+offset_bottom = 1155.0
+texture = ExtResource("1_7xr1p")
+stretch_mode = 1
+
+[node name="Video" type="Sprite2D" parent="." unique_id=26930276]
+position = Vector2(427, 327)
+scale = Vector2(1.26875, 1.26875)
+texture = ExtResource("1_evxwj")
+script = ExtResource("2_7xr1p")
+
+[node name="Prompt" type="TextEdit" parent="." unique_id=1629921055]
+offset_left = 892.0
+offset_top = 23.0
+offset_right = 1126.0
+offset_bottom = 156.0
+placeholder_text = "Write here"
+
+[node name="SaveButton" type="Button" parent="." unique_id=278135321]
+offset_left = 892.0
+offset_top = 433.0
+offset_right = 1126.0
+offset_bottom = 579.0
+text = "Save And next"
+
+[node name="RemoveData" type="Button" parent="." unique_id=985299451]
+offset_left = 892.0
+offset_top = 591.0
+offset_right = 1126.0
+offset_bottom = 633.0
+text = "Remove data from dataset"
+
+[node name="Addpromt" type="Button" parent="." unique_id=853232998]
+offset_left = 892.0
+offset_top = 218.0
+offset_right = 1126.0
+offset_bottom = 259.0
+text = "Add Prompt to dropdown"
+
+[node name="OptionButton" type="OptionButton" parent="." unique_id=303564080]
+offset_left = 892.0
+offset_top = 175.0
+offset_right = 1126.0
+offset_bottom = 206.0
+selected = 1
+item_count = 1
+popup/item_0/text = "Fold Shirt"
+popup/item_0/id = 0
+
+[connection signal="pressed" from="Addpromt" to="." method="_on_addpromt_pressed"]
+[connection signal="item_selected" from="OptionButton" to="." method="_on_option_button_item_selected"]
