@@ -84,9 +84,13 @@ class VLAWrapper(Node):
             '/vla_publisher/gripper',
             10
         )
+        from datasets import load_dataset
+
+        # Login using e.g. `huggingface-cli login` to access this dataset
+        ds = load_dataset("lerobot/berkeley_autolab_ur5")
         
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.model_id = "kyle0101/ur5-smolvla-pick-cube-project" #self.model_id = "lerobot/berkeley_autolab_ur5" 
+        self.model_id = "lerobot/smolvla_base" #self.model_id = "lerobot/berkeley_autolab_ur5" 
         self.policy = SmolVLAPolicy.from_pretrained(self.model_id).to(self.device).eval()
         self.preprocess, self.postprocess = make_pre_post_processors( self.policy.config, self.model_id,
                                                            preprocessor_overrides={"device_processor": {"device": str(self.device)}},
@@ -126,8 +130,9 @@ class VLAWrapper(Node):
         frame = string_task(msg)
 
         # Tilføj billedet til alle kamera-nøgler
-        for cam_key in self.policy.config.image_features:
-            frame[cam_key] = img_tensor
+        # for cam_key in self.policy.config.image_features:
+        #     frame[cam_key] = img_tensor
+        frame['observation.images.camera2'] = img_tensor
 
         self.get_logger().info('Image converted to tensor and added to observation frame')
         frame["observation.state"] = torch.tensor(list(self.current_positions.values())).to(self.device)
