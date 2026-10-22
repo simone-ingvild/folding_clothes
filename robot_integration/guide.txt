@@ -234,3 +234,17 @@ Den korrekte speed-scaling-topic i dette setup er:
 Ikke:
 
 /speed_scaling_state_broadcaster/speed_scaling_factor
+
+
+INSTALLATION AF ONROBOT 2FG7 DRIVER
+-----------------------------------
+
+mkdir -p ~/onrobot_ws/src
+cd ~/onrobot_ws/src
+git clone https://github.com/davedovrat/onrobot_2fg7_interfaces.git
+git clone https://github.com/davedovrat/onrobot_2fg7.git
+
+cd ~/onrobot_ws
+source /opt/ros/lyrical/setup.bash
+colcon build
+source ~/onrobot_ws/install/setup.bash
