@@ -26,6 +26,7 @@ setup(
         'console_scripts': [
             'move_test = robot_integration.robot.move_test:main',
             'gripper_test = robot_integration.robot.gripper_test:main',
+            'gripper_teleop = robot_integration.robot.gripper_teleop:main',
             'moveit_test = robot_integration.robot.moveit_test:main',
             'moveit_controller = robot_integration.robot.moveit_controller:main',
             'grasp_point_pipeline = robot_integration.camera.grasp_point_pipeline:main',
