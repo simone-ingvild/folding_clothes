@@ -7,6 +7,8 @@ from moveit_configs_utils import MoveItConfigsBuilder
 from moveit.planning import MoveItPy
 from moveit.core.robot_state import RobotState
 
+from robot_integration.robot.safety_planes import add_safety_planes
+
 class URMoveItController(Node):
 
     JOINT_NAMES = [
@@ -56,6 +58,14 @@ class URMoveItController(Node):
         )
 
         self.robot_model = self.moveit.get_robot_model()
+
+        # Mirror the UR safety planes so MoveIt plans inside them.
+        #with self.moveit.get_planning_scene_monitor().read_write() as scene:
+            #add_safety_planes(scene)
+
+        #self.get_logger().info(
+        #    "UR safety planes added to the planning scene."
+        #)
 
         self.get_logger().info(
             f"MoveIt group ready: {self.MOVE_GROUP}"
