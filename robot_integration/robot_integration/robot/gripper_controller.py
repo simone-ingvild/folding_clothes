@@ -10,11 +10,12 @@ class GripperController:
     provided by the onrobot_2fg7 driver.
     """
 
-    OPEN_WIDTH_MM = 71.0
-    CLOSE_WIDTH_MM = 34.0
+    OPEN_WIDTH_MM = 37.0
+    CLOSE_WIDTH_FULL_MM = 6.0
+    CLOSE_WIDTH_CUBE_MM = 24.0
 
-    MIN_WIDTH_MM = 33.0
-    MAX_WIDTH_MM = 71.0
+    MIN_WIDTH_MM = 5.0
+    MAX_WIDTH_MM = 40.0
 
     MIN_FORCE_N = 20
     MAX_FORCE_N = 100
@@ -53,12 +54,12 @@ class GripperController:
             speed=speed
         )
 
-    def close(self, force_n=50, speed=50):
+    def close(self, width = CLOSE_WIDTH_FULL_MM, force_n=50, speed=50):
         """
         Close the gripper to the configured closed width.
         """
         return self.set_width(
-            self.CLOSE_WIDTH_MM,
+            width,
             force_n=force_n,
             speed=speed
         )

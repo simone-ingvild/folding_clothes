@@ -27,6 +27,7 @@ colcon build
 source /opt/ros/lyrical/setup.bash
 source ~/realsense_ws/install/setup.bash
 source ~/folding_clothes/install/setup.bash
+source ~/onrobot_ws/install/setup.bash
 ```
 
 ## Run
@@ -39,5 +40,18 @@ ros2 run vla_publisher vla_wrapper
 
 ### Terminal 2
 ```bash
+
 ros2 launch realsense2_camera rs_launch.py
+```
+
+### Terminal 3
+# Åbn gripperen i ny terminal:
+
+```bash
+ros2 run onrobot_2fg7 grip --ros-args -p ip:=192.168.1.101
+```
+### Terminal 4 - data indsamling
+# Ros bag
+```bash
+ros2 bag record -o episodes/sleeve_fold_002 --topics /camera/camera/color/image_raw /joint_states /gripper_state
 ```

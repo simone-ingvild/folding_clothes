@@ -179,22 +179,25 @@ Hvis desired.positions ændrer sig, men actual.positions ikke gør:
 ONROBOT 2FG7 GRIPPER
 --------------------
 
-Start status-node:
-
+Start status-node (Rikkes del, virker ikke på C's computer):
 ros2 run onrobot_2fg7 status \
   --ros-args -p ip:=192.168.1.101
 
-Åbn gripperen:
+Start node til gripper styring: (Virker på C's computer) (Skal kører så længe man vil flytte på gripperen)
+ros2 run onrobot_2fg7 grip --ros-args -p ip:=192.168.1.101
+
+
+Åbn gripperen i ny terminal:
 
 ros2 service call /grip \
   onrobot_2fg7_interfaces/srv/Grip \
-  "{gap: 71.0, force: 40, speed: 30}"
+  "{gap: 36.0, force: 40, speed: 30}"
 
-Luk gripperen:
+Luk gripperen i ny terminal:
 
 ros2 service call /grip \
   onrobot_2fg7_interfaces/srv/Grip \
-  "{gap: 47.0, force: 40, speed: 30}"
+  "{gap: 7.0, force: 40, speed: 30}"
 
 Vent cirka 2 sekunder mellem gripper-kommandoer.
 
