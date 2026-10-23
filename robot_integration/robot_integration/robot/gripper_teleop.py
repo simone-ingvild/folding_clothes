@@ -37,14 +37,17 @@ def main(args=None):
 
     try:
         while rclpy.ok():
-            key = input("[o]pen / [c]lose / [q]uit: ").strip().lower()
+            key = input("[o]pen / [c]lose / [q]uit / k[cube]: ").strip().lower()
 
             if key == 'o':
                 gripper.open()
                 width_mm = GripperController.OPEN_WIDTH_MM
             elif key == 'c':
                 gripper.close()
-                width_mm = GripperController.CLOSE_WIDTH_MM
+                width_mm = GripperController.CLOSE_WIDTH_FULL_MM
+            elif key == 'k':
+                gripper.close(width = GripperController.CLOSE_WIDTH_CUBE_MM)
+                width_mm = GripperController.CLOSE_WIDTH_CUBE_MM
             elif key == 'q':
                 break
 
