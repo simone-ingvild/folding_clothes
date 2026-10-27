@@ -55,3 +55,6 @@ ros2 run onrobot_2fg7 grip --ros-args -p ip:=192.168.1.101
 ```bash
 ros2 bag record -o episodes/sleeve_fold_002 --topics /camera/camera/color/image_raw /joint_states /gripper_state
 ```
+
+ros2 bag record -o episodes/shirt_001_arm_r --topics /camera/camera/color/image_raw /joint_states /gripper_state /camera/camera/depth/image_rect_raw
+
