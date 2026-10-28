@@ -37,25 +37,16 @@ def _patched_suppressing_add(self, *args, **kwargs):
     return _orig_suppressing_add(self, *args, **kwargs)
 draccus.wrappers.suppressing_argparse.SuppressingArgumentParser.add_argument = _patched_suppressing_add
 
-
-# ── Træningsparametre ────────────────────────────────────────────
-# Lokalt dataset lavet med mcap_to_lerobot.py. repo_id skal matche det --repo-id,
-# der blev brugt ved konverteringen; root peger på mappen med meta/, data/, videos/.
-DATASET_ROOT = Path(__file__).resolve().parent.parent / "dataset" / "lerobot_dataset"
-DATASET_REPO_ID = "charlotte/folding_shirts"
-
 sys.argv = [
     "train.py",
     "--policy.path=lerobot/smolvla_base",
-    f"--dataset.repo_id={DATASET_REPO_ID}",
-    f"--dataset.root={DATASET_ROOT}",
+    "--dataset.repo_id=favn/folding_shirts",
+    "--dataset.root=/home/charlotte/folding_clothes/lerobot_dataset",
     "--batch_size=64",
     "--steps=20000",
-    "--output_dir=outputs/train/smolvla_folding_shirts",
+    "--output_dir=/home/charlotte/folding_clothes/lerobot_dataset_train_output",
     "--dataset.video_backend=pyav",
     "--policy.push_to_hub=false",
-    # Datasættet bruger allerede SmolVLA's kameranavne (camera1 = RGB, camera2 = depth),
-    # så der er ikke brug for --rename_map.
 ]
 # ────────────────────────────────────────────────────────────────
 

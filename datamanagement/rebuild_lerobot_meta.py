@@ -25,16 +25,19 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from lerobot.datasets.compute_stats import DEFAULT_QUANTILES, aggregate_stats, get_feature_stats
 from lerobot.datasets.lerobot_dataset import CODEBASE_VERSION
-from lerobot.datasets.utils import (
-    DEFAULT_EPISODES_PATH,
-    DEFAULT_FEATURES,
-    create_empty_dataset_info,
-    flatten_dict,
-    write_info,
-    write_stats,
-    write_tasks,
-)
+from lerobot.datasets.utils import DEFAULT_EPISODES_PATH
 from lerobot.datasets.video_utils import get_video_info
+
+try:  # Older lerobot
+    from lerobot.datasets.utils import (
+        DEFAULT_FEATURES, create_empty_dataset_info, flatten_dict,
+        write_info, write_stats, write_tasks,
+    )
+except ImportError:  # Newer lerobot
+    from lerobot.datasets.feature_utils import create_empty_dataset_info
+    from lerobot.datasets.io_utils import write_info, write_stats, write_tasks
+    from lerobot.utils.constants import DEFAULT_FEATURES
+    from lerobot.utils.utils import flatten_dict
 
 JOINT_NAMES = [
     "shoulder_pan", "shoulder_lift", "elbow",
@@ -160,10 +163,17 @@ def main():
     info = create_empty_dataset_info(
         CODEBASE_VERSION, fps, features, use_videos=True, robot_type=conv.get("robot_type"),
     )
-    info["total_episodes"] = len(lengths)
-    info["total_frames"] = total_frames
-    info["total_tasks"] = len(tasks)
-    info["splits"] = {"train": f"0:{len(lengths)}"}
+    updates = {
+        "total_episodes": len(lengths),
+        "total_frames": total_frames,
+        "total_tasks": len(tasks),
+        "splits": {"train": f"0:{len(lengths)}"},
+    }
+    for k, v in updates.items():
+        if isinstance(info, dict):
+            info[k] = v
+        else:
+            setattr(info, k, v)
 
     # ── Statistik pr. episode ───────────────────────────────────
     numeric = [k for k, ft in features.items() if ft["dtype"] not in ("video", "image", "string")]
