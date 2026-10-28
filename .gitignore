@@ -49,11 +49,13 @@ mlruns/
 
 # Local-only project data
 dataset/
+lerobot_dataset/
 tshirt_dataset/
 empty_surface_reference/
 depth_analysis/
 test_frames/
 episodes/
+episodes_cropped/
 
 # Local IDE and OS files
 .vscode/

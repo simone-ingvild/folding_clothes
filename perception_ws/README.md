@@ -50,11 +50,27 @@ ros2 launch realsense2_camera rs_launch.py
 ```bash
 ros2 run onrobot_2fg7 grip --ros-args -p ip:=192.168.1.101
 ```
+
+#### Data Indsamling
+### Terminal 1
+# Udkommenteret launch fil
+```bash
+ros2 launch launch/launch.py
+```
+### Terminal 2
+# Åbn gripperen i ny terminal:
+
+```bash
+ros2 run onrobot_2fg7 grip --ros-args -p ip:=192.168.1.101
+```
+### Terminal 3 - Styr gripper
+```bash
+ros2 run robot_integration gripper_teleop
+```
+
 ### Terminal 4 - data indsamling
 # Ros bag
 ```bash
-ros2 bag record -o episodes/sleeve_fold_002 --topics /camera/camera/color/image_raw /joint_states /gripper_state
-```
-
 ros2 bag record -o episodes/shirt_001_arm_r --topics /camera/camera/color/image_raw /joint_states /gripper_state /camera/camera/depth/image_rect_raw
+```
 
