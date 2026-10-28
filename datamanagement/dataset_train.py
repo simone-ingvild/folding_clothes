@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+
 # code from https://huggingface.co/docs/lerobot/main/en/il_robots
 import sys
 import argparse
@@ -35,14 +36,16 @@ def _patched_suppressing_add(self, *args, **kwargs):
     return _orig_suppressing_add(self, *args, **kwargs)
 draccus.wrappers.suppressing_argparse.SuppressingArgumentParser.add_argument = _patched_suppressing_add
 
+
 # ── Træningsparametre ────────────────────────────────────────────
 sys.argv = [
     "train.py",
     "--policy.path=lerobot/smolvla_base",
-    "--dataset.repo_id=lerobot/berkeley_autolab_ur5",
+    "--dataset.repo_id= lerobot/pusht",
+    "--dataset.root= ~/folding_clothes/lerobot_dataset",
     "--batch_size=64",
     "--steps=20000",
-    "--output_dir=outputs/train/smolvla_berkeley_ur5",
+    "--output_dir=outputs/train/favn_dataset",
     "--dataset.video_backend=pyav",
     "--policy.push_to_hub=false",
     # Map dataset camera names → policy camera names
