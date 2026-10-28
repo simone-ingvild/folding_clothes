@@ -34,6 +34,10 @@ JOINT_NAMES = [
     "wrist_3_joint",
 ]
 
+# Kameranøgler som lerobot/smolvla_base forventer (camera1..camera3).
+RGB_KEY = "observation.images.camera1"
+DEPTH_KEY = "observation.images.camera2"
+
 DEPTH_MIN_MM = 400  # alt tættere end 0,4 m bliver sort; 
 DEPTH_MAX_MM = 1400  # alt længere væk end 1.4 m bliver hvidt; 
 
@@ -255,8 +259,8 @@ def append_episode_frames(path, typestore, states, actions, wanted, dataset, tas
 
         for row_index in wanted[t]:
             dataset.add_frame({
-                "observation.images.top": image,
-                "observation.images.depth": depth_img,
+                RGB_KEY: image,
+                DEPTH_KEY: depth_img,
                 "observation.state": states[row_index][0],
                 "action": actions[row_index],
                 "task": task,
@@ -291,7 +295,7 @@ def validate_dataset(output_path, repo_id, expected_episodes):
 
         # Tjek at vi kan læse den første frame.
         sample = ds[0]
-        obs_shape = sample["observation.images.top"].shape
+        obs_shape = sample[RGB_KEY].shape
         state_shape = sample["observation.state"].shape
         action_shape = sample["action"].shape
         print(f"  Billede shape:  {obs_shape}")
@@ -379,12 +383,12 @@ def main():
     )
     depth_shape = first_depth_shape(first_mcap, typestore)
     features = {
-        "observation.images.top": {
+        RGB_KEY: {
             "dtype": "video",
             "shape": shape,
             "names": ["height", "width", "channels"],
         },
-        "observation.images.depth" : {
+        DEPTH_KEY: {
             "dtype": "video",
             "shape": depth_shape,
             "names": ["height", "width", "channels"],

@@ -6,6 +6,7 @@ import sys
 import argparse
 import draccus.wrappers.suppressing_argparse
 import random
+from pathlib import Path
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
 from lerobot.datasets.video_utils import FrameTimestampError
 _orig_getitem = LeRobotDataset.__getitem__
@@ -38,18 +39,23 @@ draccus.wrappers.suppressing_argparse.SuppressingArgumentParser.add_argument = _
 
 
 # ── Træningsparametre ────────────────────────────────────────────
+# Lokalt dataset lavet med mcap_to_lerobot.py. repo_id skal matche det --repo-id,
+# der blev brugt ved konverteringen; root peger på mappen med meta/, data/, videos/.
+DATASET_ROOT = Path(__file__).resolve().parent.parent / "dataset" / "lerobot_dataset"
+DATASET_REPO_ID = "charlotte/folding_shirts"
+
 sys.argv = [
     "train.py",
     "--policy.path=lerobot/smolvla_base",
-    "--dataset.repo_id= lerobot/pusht",
-    "--dataset.root= ~/folding_clothes/lerobot_dataset",
+    f"--dataset.repo_id={DATASET_REPO_ID}",
+    f"--dataset.root={DATASET_ROOT}",
     "--batch_size=64",
     "--steps=20000",
-    "--output_dir=outputs/train/favn_dataset",
+    "--output_dir=outputs/train/smolvla_folding_shirts",
     "--dataset.video_backend=pyav",
     "--policy.push_to_hub=false",
-    # Map dataset camera names → policy camera names
-    "--rename_map={\"observation.images.hand_image\": \"observation.images.camera1\", \"observation.images.image\": \"observation.images.camera2\", \"observation.images.image_with_depth\": \"observation.images.camera3\"}",
+    # Datasættet bruger allerede SmolVLA's kameranavne (camera1 = RGB, camera2 = depth),
+    # så der er ikke brug for --rename_map.
 ]
 # ────────────────────────────────────────────────────────────────
 
