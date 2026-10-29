@@ -3,7 +3,6 @@ from rclpy.node import Node
 
 from sensor_msgs.msg import Image as RosImage
 from sensor_msgs.msg import JointState as RosJointState
-from geometry_msgs.msg import Pose
 from std_msgs.msg import Float32
 from std_msgs.msg import String
 
@@ -22,8 +21,20 @@ from PIL import Image
 from cv_bridge import CvBridge
 from sensor_msgs.msg import Image as RosImage
 
-DEPTH_MIN_MM = 400 
+DEPTH_MIN_MM = 400
 DEPTH_MAX_MM = 1400
+
+# Samme rækkefølge som observation.state/action i datasættet (mcap_to_lerobot.py)
+JOINT_NAMES = [
+    "shoulder_pan_joint",
+    "shoulder_lift_joint",
+    "elbow_joint",
+    "wrist_1_joint",
+    "wrist_2_joint",
+    "wrist_3_joint",
+]
+# Bruges indtil /gripper_state publiceres. 37 mm = åben (max i datasættet)
+GRIPPER_DEFAULT_MM = 37.0
 
 # Python 3.14 patch til draccus / argparse
 def _clean_type_kwargs(kwargs):
@@ -89,9 +100,9 @@ class VLAWrapper(Node):
             10
         )
 
-        self.publisher_pose = self.create_publisher(
-            Pose,
-            '/vla_publisher/pose',
+        self.publisher_joints = self.create_publisher(
+            RosJointState,
+            '/vla_publisher/joint_command',
             10
         )
 
@@ -158,6 +169,14 @@ class VLAWrapper(Node):
 
         print(self.current_positions)
 
+        if self.current_image is None or self.current_depth_image is None:
+            self.get_logger().warn('Mangler kamerabilleder, springer over')
+            return
+        missing = [j for j in JOINT_NAMES if j not in self.current_positions]
+        if missing:
+            self.get_logger().warn(f'Mangler joint states for {missing}, springer over')
+            return
+
         depth_image_decode = self.decode_depth(self.current_depth_image)
 
         depth_image_rgb = self.depth_to_rgb(depth_image_decode)
@@ -172,7 +191,10 @@ class VLAWrapper(Node):
         frame['observation.images.camera2'] = depth_img_tensor 
 
         self.get_logger().info('Image converted to tensor and added to observation frame')
-        frame["observation.state"] = torch.tensor(list(self.current_positions.values())).to(self.device)
+        # State = 6 joints (fast rækkefølge) + gripper i mm
+        gripper_mm = self.current_positions.get('gripper', GRIPPER_DEFAULT_MM)
+        state = [self.current_positions[j] for j in JOINT_NAMES] + [gripper_mm]
+        frame["observation.state"] = torch.tensor(state, dtype=torch.float32).to(self.device)
 
         batch = self.preprocess(frame)
         with torch.inference_mode():
@@ -180,44 +202,28 @@ class VLAWrapper(Node):
             pred_action = self.postprocess(pred_action)
         self.get_logger().info('Predicted action from VLA model')
 
-        print(f"Predicted action: {pred_action.cpu().numpy()[0]}")
+        # action = næste joint state: [6 joint-vinkler i rad, gripper i mm]
+        action = pred_action.cpu().numpy()[0]
+        print(f"Predicted action: {action}")
 
-        # VLA laver pose some bliver sendt videre til publisheren 
-        pose = Pose()
-        pose.position.x = float(pred_action.cpu().numpy()[0][0])
-        pose.position.y = float(pred_action.cpu().numpy()[0][1])
-        pose.position.z = float(pred_action.cpu().numpy()[0][2])
-        pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w = self.droll_dpitch_dyaw_to_quaternion(
-            float(pred_action.cpu().numpy()[0][3]),
-            float(pred_action.cpu().numpy()[0][4]),
-            float(pred_action.cpu().numpy()[0][5]))
-        
-        gripper_value = Float32(data=float(pred_action.cpu().numpy()[0][6]))
-        self.get_logger().info('Predicted pose: %s' % pose)
+        joint_cmd = RosJointState()
+        joint_cmd.header.stamp = self.get_clock().now().to_msg()
+        joint_cmd.name = JOINT_NAMES
+        joint_cmd.position = [float(a) for a in action[:6]]
+
+        gripper_value = Float32(data=float(action[6]))
         self.get_logger().info('Predicted gripper value: %s' % gripper_value)
 
-        self.publish_pose(vlaPose=pose)
+        self.publish_joints(joint_cmd)
         self.publish_gripper(gripper_value=gripper_value)
 
-    def publish_pose(self, vlaPose):
-        pose = vlaPose
-        self.publisher_pose.publish(pose)
-        self.get_logger().info('Publishing pose message: %s' % pose)
+    def publish_joints(self, joint_cmd):
+        self.publisher_joints.publish(joint_cmd)
+        self.get_logger().info('Publishing joint command: %s' % list(joint_cmd.position))
 
     def publish_gripper(self, gripper_value):
         self.publisher_gripper_.publish(gripper_value)
         self.get_logger().info('Publishing gripper value: %s' % gripper_value)
-
-    def droll_dpitch_dyaw_to_quaternion(self, roll, pitch, yaw):
-        """
-        Convert roll, pitch, yaw angles to a quaternion.
-        """
-        qx = np.sin(roll/2) * np.cos(pitch/2) * np.cos(yaw/2) - np.cos(roll/2) * np.sin(pitch/2) * np.sin(yaw/2)
-        qy = np.cos(roll/2) * np.sin(pitch/2) * np.cos(yaw/2) + np.sin(roll/2) * np.cos(pitch/2) * np.sin(yaw/2)
-        qz = np.cos(roll/2) * np.cos(pitch/2) * np.sin(yaw/2) - np.sin(roll/2) * np.sin(pitch/2) * np.cos(yaw/2)
-        qw = np.cos(roll/2) * np.cos(pitch/2) * np.cos(yaw/2) + np.sin(roll/2) * np.sin(pitch/2) * np.sin(yaw/2)
-
-        return qx, qy, qz, qw
 
 
 def main(args=None):

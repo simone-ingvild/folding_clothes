@@ -3,7 +3,7 @@ import rclpy
 
 from robot_integration.robot.ur_controller_moveit import URMoveItController
 
-from geometry_msgs.msg import Pose
+from sensor_msgs.msg import JointState
 
 # [shoulder_pan, shoulder_lift, elbow, wrist_1, wrist_2, wrist_3]
 
@@ -22,35 +22,24 @@ class MoveItController(Node):
 
         self.controller = URMoveItController()
 
-        self.pose_subscriber = self.create_subscription(
-        Pose,
-        '/vla_publisher/pose',
-        self.pose_callback,
+        self.joint_subscriber = self.create_subscription(
+        JointState,
+        '/vla_publisher/joint_command',
+        self.joint_callback,
         10
         )
 
-    def pose_callback(self, msg):
-        def quaternion_to_euler(x, y, z, w):
-            import math
-            t0 = +2.0 * (w * x + y * z)
-            t1 = +1.0 - 2.0 * (x * x + y * y)
-            roll_x = math.atan2(t0, t1)
+    def joint_callback(self, msg):
+        # Sorter efter navn, så rækkefølgen altid matcher MoveIt-gruppen
+        positions = dict(zip(msg.name, msg.position))
+        missing = [j for j in self.controller.JOINT_NAMES if j not in positions]
+        if missing:
+            self.get_logger().error(f"Joint command mangler {missing}, ignorerer")
+            return
 
-            t2 = +2.0 * (w * y - z * x)
-            t2 = +1.0 if t2 > +1.0 else t2
-            t2 = -1.0 if t2 < -1.0 else t2
-            pitch_y = math.asin(t2)
-
-            t3 = +2.0 * (w * z + x * y)
-            t4 = +1.0 - 2.0 * (y * y + z * z)
-            yaw_z = math.atan2(t3, t4)
-
-            return roll_x, pitch_y, yaw_z
-        
-        self.get_logger().info(f"Received pose: {msg}")
-
-        roll, pitch, yaw = quaternion_to_euler(msg.orientation.x,msg.orientation.y,msg.orientation.z,msg.orientation.w)
-        self.controller.move_joints([msg.position.x, msg.position.y, msg.position.z, roll, pitch, yaw])
+        target = [positions[j] for j in self.controller.JOINT_NAMES]
+        self.get_logger().info(f"Received joint command: {target}")
+        self.controller.move_joints(target)
 
 def main():
     rclpy.init()
