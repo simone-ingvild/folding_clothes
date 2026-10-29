@@ -47,6 +47,8 @@ class VLAWrapper(Node):
     def __init__(self):
         super().__init__('vla_wrapper')
 
+        self.bridge = CvBridge()  # gerne som self.bridge i noden
+
         self.current_image = None
         self.current_depth_image = None
 
@@ -124,9 +126,9 @@ class VLAWrapper(Node):
     def depth_image_callback(self, msg):
         self.current_depth_image = msg
 
-    self.bridge = CvBridge()  # gerne som self.bridge i noden
+    
 
-    def depth_to_rgb(depth_arr, header=None):
+    def depth_to_rgb(self, depth_arr, header=None):
         d = np.clip(depth_arr.astype(np.float32), DEPTH_MIN_MM, DEPTH_MAX_MM)
         d8 = ((d - DEPTH_MIN_MM) / (DEPTH_MAX_MM - DEPTH_MIN_MM) * 255).astype(np.uint8)
         rgb = np.repeat(d8[:, :, None], 3, axis=2)
@@ -135,12 +137,13 @@ class VLAWrapper(Node):
             msg.header = header  # behold stamp/frame_id fra det originale depth-billede
         return msg
 
-    def decode_depth(msg):
+    def decode_depth(self, msg):
         arr = self.bridge.imgmsg_to_cv2(msg, desired_encoding="passthrough")
         if msg.encoding == "32FC1":       # nogle kameraer sender meter som float
             arr = (np.nan_to_num(arr) * 1000.0).astype(np.uint16)
         elif msg.encoding not in ("16UC1", "mono16"):
             raise ValueError(f"Uventet depth-encoding: {msg.encoding}")
+        return arr
     
     def vla_callback(self, msg):
 
@@ -154,10 +157,10 @@ class VLAWrapper(Node):
             return task
 
         print(self.current_positions)
-        print("Depth image:",self.current_depth_image.shape)
-        print("Color image:",self.current_image.shape)
 
-        depth_image_rgb = self.depth_to_rgb(self.decode_depth(self.current_depth_image))
+        depth_image_decode = self.decode_depth(self.current_depth_image)
+
+        depth_image_rgb = self.depth_to_rgb(depth_image_decode)
 
         img_tensor = convert_image_to_tensor(self.current_image)
         depth_img_tensor = convert_image_to_tensor(depth_image_rgb)

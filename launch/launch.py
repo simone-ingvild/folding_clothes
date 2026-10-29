@@ -33,32 +33,37 @@ def generate_launch_description():
                 'launch_rviz': 'false',
                 }.items() 
         ),
-        # IncludeLaunchDescription(
-        #     PythonLaunchDescriptionSource([
-        #         PathJoinSubstitution([
-        #             FindPackageShare('ur_moveit_config'),
-        #             'launch/ur_moveit.launch.py'
-        #         ])
-        #     ]),
-        #     launch_arguments={
-        #         'ur_type': 'ur5e',
-        #         'launch_rviz': 'false',
-        #         }.items()   
-        # ),
-        # # Node(
-        # #     package='vla_publisher',
-        # #     executable='manual_prompter',
-        # #     name='sim'
-        # # ),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([
+                PathJoinSubstitution([
+                    FindPackageShare('ur_moveit_config'),
+                    'launch/ur_moveit.launch.py'
+                ])
+            ]),
+            launch_arguments={
+                'ur_type': 'ur5e',
+                'launch_rviz': 'false',
+                }.items()   
+        ),
         # Node(
         #     package='vla_publisher',
-        #     executable='vla_wrapper',
+        #     executable='manual_prompter',
         #     name='sim'
         # ),
+        Node(
+            package='vla_publisher',
+            executable='vla_wrapper',
+            name='sim'
+        ),
         
-        # Node(
-        #     package='robot_integration',
-        #     executable='moveit_controller',
-        #     name='sim'
-        # ),
+        Node(
+            package='robot_integration',
+            executable='moveit_controller',
+            name='sim'
+        ),
+        Node(
+            package= 'onrobot_2fg7',
+            executable= 'grip',
+            arguments=['--ros-args', '-p', 'ip:=192.168.1.101']
+        )
     ])
