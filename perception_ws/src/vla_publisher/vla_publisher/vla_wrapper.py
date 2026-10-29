@@ -16,6 +16,10 @@ import numpy as np
 
 import argparse
 import draccus.wrappers.suppressing_argparse
+from PIL import Image
+
+DEPTH_MIN_MM = 400 
+DEPTH_MAX_MM = 1400
 
 # Python 3.14 patch til draccus / argparse
 def _clean_type_kwargs(kwargs):
@@ -40,11 +44,19 @@ class VLAWrapper(Node):
         super().__init__('vla_wrapper')
 
         self.current_image = None
+        self.current_depth_image = None
 
-        self.subscription_ = self.create_subscription(
+        self.subscription_color_ = self.create_subscription(
             RosImage,
             '/camera/camera/color/image_raw',
             self.image_callback,
+            10
+        )
+
+        self.subscription_depth_ = self.create_subscription(
+            RosImage,
+            '/camera/camera/depth/image_rect_raw',
+            self.depth_image_callback,
             10
         )
 
@@ -57,23 +69,21 @@ class VLAWrapper(Node):
 
         self.current_positions = {}
 
-        # self.subscription_gripper_ = self.create_subscription(
-        #     Float32,
-        #     '', ##CHANGE TO GRIPPER TOPIC
-        #     self.gripper_callback,
-        #     10
-        # )
-
-        self.subscription_  = self.create_subscription(
+        self.subscription_joint  = self.create_subscription(
             RosJointState,
             '/joint_states',
             self.joint_state_callback,
             10
         )
 
+        self.subscription_gripper_ = self.create_subscription(
+            Float32,
+            '/gripper_state',
+            self.gripper_callback,
+            10
+        )
 
-
-        self.publisher_ = self.create_publisher(
+        self.publisher_pose = self.create_publisher(
             Pose,
             '/vla_publisher/pose',
             10
@@ -87,12 +97,11 @@ class VLAWrapper(Node):
         from datasets import load_dataset
 
         # Login using e.g. `huggingface-cli login` to access this dataset
-        ds = load_dataset("lerobot/berkeley_autolab_ur5")
-        
+        #ds = load_dataset("favn/folding_shirts")
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.model_id = "lerobot/smolvla_base" #self.model_id = "lerobot/berkeley_autolab_ur5" 
+        self.model_id = "/home/charlotte/folding_clothes/lerobot_dataset/trained_dataset/lerobot_dataset_train_output/checkpoints/last/pretrained_model"
         self.policy = SmolVLAPolicy.from_pretrained(self.model_id).to(self.device).eval()
-        self.preprocess, self.postprocess = make_pre_post_processors( self.policy.config, self.model_id,
+        self.preprocess, self.postprocess = make_pre_post_processors(self.policy.config, self.model_id,
                                                            preprocessor_overrides={"device_processor": {"device": str(self.device)}},
         )
 
@@ -101,13 +110,32 @@ class VLAWrapper(Node):
             self.current_positions[name] = position
             #self.get_logger().info(f"Updated joint position: {name} = {position}")
 
-    # def gripper_callback(self, msg):
-    #     self.current_positions['gripper'] = msg.data
-    #     #self.get_logger().info(f"Updated gripper position: {msg.data}")
+    def gripper_callback(self, msg):
+        self.current_positions['gripper'] = msg.data
+        #self.get_logger().info(f"Updated gripper position: {msg.data}")
 
     def image_callback(self, msg):
         self.current_image = msg
 
+    def depth_image_callback(self, msg):
+        self.current_depth_image = msg
+
+    def depth_to_rgb(depth_arr):
+        d = np.clip(depth_arr.astype(np.float32), DEPTH_MIN_MM, DEPTH_MAX_MM)
+        d8 = ((d - DEPTH_MIN_MM) / (DEPTH_MAX_MM - DEPTH_MIN_MM) * 255).astype(np.uint8)
+        return Image.fromarray(np.repeat(d8[:, :, None], 3, axis=2))
+
+    def decode_depth(msg):
+        h, w = int(msg.height), int(msg.width)
+        # Depth‑billedet er ofte uint16‑encoded.
+        raw = np.frombuffer(msg.data, dtype=np.uint16)
+        # Nogle ROS‑bag‑optagelser bruger en “step” (linjelængde) større end w.
+        step = int(msg.step) if hasattr(msg, "step") else w * 2
+        row_bytes = w * 2  # 2 bytes per pixel for uint16
+        if step < row_bytes or raw.size < h * step // 2:
+            raise ValueError("Uventet størrelse på depth‑data.")
+        arr = raw[:h * step // 2].reshape(h, step // 2)[:, :w]
+        return np.ascontiguousarray(arr)
     
     def vla_callback(self, msg):
 
@@ -121,22 +149,24 @@ class VLAWrapper(Node):
             return task
 
         print(self.current_positions)
+        print("Depth image:",self.current_depth_image.shape)
+        print("Color image:",self.current_image.shape)
+
+        depth_image_rgb = self.depth_to_rgb(self.decode_depth(self.current_depth_image))
 
         self.current_positions['gripper'] = 0.0  # Append a dummy value for the gripper joint
 
         img_tensor = convert_image_to_tensor(self.current_image)
+        depth_img_tensor = convert_image_to_tensor(depth_image_rgb)
         
         # 3. Opret observation-dictionary med billeder, robot-tilstand og opgave-instruktion
         frame = string_task(msg)
 
-        # Tilføj billedet til alle kamera-nøgler
-        # for cam_key in self.policy.config.image_features:
-        #     frame[cam_key] = img_tensor
-        frame['observation.images.camera2'] = img_tensor
+        frame['observation.images.camera1'] = img_tensor
+        frame['observation.images.camera2'] = depth_img_tensor 
 
         self.get_logger().info('Image converted to tensor and added to observation frame')
         frame["observation.state"] = torch.tensor(list(self.current_positions.values())).to(self.device)
-
 
         batch = self.preprocess(frame)
         with torch.inference_mode():
@@ -164,10 +194,8 @@ class VLAWrapper(Node):
         self.publish_gripper(gripper_value=gripper_value)
 
     def publish_pose(self, vlaPose):
-
         pose = vlaPose
-
-        self.publisher_.publish(pose)
+        self.publisher_pose.publish(pose)
         self.get_logger().info('Publishing pose message: %s' % pose)
 
     def publish_gripper(self, gripper_value):
