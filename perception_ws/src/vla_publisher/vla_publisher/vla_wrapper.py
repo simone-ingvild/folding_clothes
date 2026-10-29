@@ -186,12 +186,12 @@ class VLAWrapper(Node):
             return convert_image_to_tensor(depth_image_rgb)
 
         if self.current_image is None or self.current_depth_image is None or self.vla_string is None:
-            self.get_logger().warn('Mangler billede eller VLA string, springer over')
+            self.get_logger().warning('Mangler billede eller VLA string, springer over', throttle_duration_sec=2.0)
             return
                 
         missing = [j for j in JOINT_NAMES if j not in self.current_positions]
         if missing:
-            self.get_logger().warn(f'Mangler joint states for {missing}, springer over')
+            self.get_logger().warning(f'Mangler joint states for {missing}, springer over', throttle_duration_sec=2.0)
             return
 
         img_tensor = convert_image_to_tensor(self.current_image)
