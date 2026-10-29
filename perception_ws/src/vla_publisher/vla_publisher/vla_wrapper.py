@@ -34,7 +34,7 @@ JOINT_NAMES = [
     "wrist_3_joint",
 ]
 # Bruges indtil /gripper_state publiceres. 47 mm = åben (max i datasættet)
-GRIPPER_DEFAULT_MM = 47.0
+GRIPPER_DEFAULT_MM = 37.0
 
 # Python 3.14 patch til draccus / argparse
 def _clean_type_kwargs(kwargs):
@@ -176,7 +176,7 @@ class VLAWrapper(Node):
             return img_tensor
 
         def string_task(String):
-            task = {"task": String.data,}
+            task = {"task": String,}
             return task
 
         def depth_image_to_tensor(depth_msg):
@@ -205,7 +205,7 @@ class VLAWrapper(Node):
         self.current_positions['gripper'] = self.current_positions.get('gripper', GRIPPER_DEFAULT_MM )  # Default to 47.0 if not available
 
         self.get_logger().info('Image converted to tensor and added to observation frame')
-        state = [self.current_positions[j] for j in JOINT_NAMES]
+        state = [self.current_positions[j] for j in JOINT_NAMES] + [self.current_positions['gripper']]
         frame["observation.state"] = torch.tensor(state, dtype=torch.float32).to(self.device)
 
         batch = self.preprocess(frame)
