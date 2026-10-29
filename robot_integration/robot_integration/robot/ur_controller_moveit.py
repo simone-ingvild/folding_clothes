@@ -59,6 +59,10 @@ class URMoveItController(Node):
 
         self.robot_model = self.moveit.get_robot_model()
 
+        # Allow the controller action client to finish DDS discovery.
+        # Done once here instead of before every execute.
+        time.sleep(2.0)
+
         # Mirror the UR safety planes so MoveIt plans inside them.
         #with self.moveit.get_planning_scene_monitor().read_write() as scene:
             #add_safety_planes(scene)
@@ -106,10 +110,6 @@ class URMoveItController(Node):
         self.get_logger().info(
             "Plan found. Executing."
         )
-
-        # Allow the controller action client to finish DDS discovery.
-        # Why is it asleep? 
-        #time.sleep(2.0)
 
         execution_status = self.moveit.execute(
             plan_result.trajectory,

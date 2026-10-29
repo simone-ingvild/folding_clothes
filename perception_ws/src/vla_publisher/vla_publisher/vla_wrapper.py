@@ -179,12 +179,6 @@ class VLAWrapper(Node):
             task = {"task": String.data,}
             return task
 
-        def image_to_tensor(img_msg):
-            if img_msg is None or self.current_depth_image is None:
-                self.get_logger().warn('Mangler kamerabilleder, springer over')
-            
-            return convert_image_to_tensor(img_msg)
-
         def depth_image_to_tensor(depth_msg):
             depth_image_decode = self.decode_depth(depth_msg)
             depth_image_rgb = self.depth_to_rgb(depth_image_decode)
