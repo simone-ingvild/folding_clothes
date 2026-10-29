@@ -1,10 +1,13 @@
 import rclpy
 from rclpy.node import Node
+from rclpy.duration import Duration
 
 from sensor_msgs.msg import Image as RosImage
 from sensor_msgs.msg import JointState as RosJointState
+from std_msgs.msg import Bool
 from std_msgs.msg import Float32
 from std_msgs.msg import String
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
 from lerobot.policies.factory import make_pre_post_processors
@@ -26,6 +29,13 @@ DEPTH_MAX_MM = 1400
 
 MAX_STEPS = 12 * 30  # 30 s at 12 Hz
 
+# Chunking: modellen planlægger 50 steps frem fra én observation.
+# Vi sender hele chunken som én trajectory og venter til robotten er færdig.
+STEPS_PER_CHUNK = 50        # hvor mange af modellens actions vi kører før næste observation
+SECONDS_PER_STEP = 1 / 12   # datasættet er samplet med 12 fps
+SLOWDOWN = 2.0              # 1.0 = samme fart som demoerne, 2.0 = halv fart
+MAX_START_JUMP_RAD = 0.1    # afvis chunken hvis første punkt er længere væk end dette
+
 # Samme rækkefølge som observation.state/action i datasættet (mcap_to_lerobot.py)
 JOINT_NAMES = [
     "shoulder_pan_joint",
@@ -35,7 +45,7 @@ JOINT_NAMES = [
     "wrist_2_joint",
     "wrist_3_joint",
 ]
-# Bruges indtil /gripper_state publiceres. 47 mm = åben (max i datasættet)
+# Bruges indtil /gripper_state publiceres. 37 mm = åben (max i datasættet)
 GRIPPER_DEFAULT_MM = 37.0
 
 # Python 3.14 patch til draccus / argparse
@@ -68,6 +78,7 @@ class VLAWrapper(Node):
 
         timer_period = 1/12 # 12 Hz
         self.step_count = 0
+        self.robot_ready = True  # sættes til False mens robotten kører en chunk
 
         self.subscription_color_ = self.create_subscription(
             RosImage,
@@ -101,15 +112,22 @@ class VLAWrapper(Node):
 
         self.subscription_gripper_ = self.create_subscription(
             Float32,
-            '/gripper_state',
+            '/onrobot_2fg7_status',
             self.gripper_callback,
             10
         )
 
-        self.publisher_joints = self.create_publisher(
-            RosJointState,
-            '/vla_publisher/joint_command',
-            10
+        self.publisher_trajectory = self.create_publisher(
+            JointTrajectory,
+            '/vla_publisher/joint_trajectory',
+            1
+        )
+
+        self.subscription_ready_ = self.create_subscription(
+            Bool,
+            '/vla_publisher/robot_ready',
+            self.robot_ready_callback,
+            1
         )
 
         self.timer = self.create_timer( 
@@ -139,7 +157,7 @@ class VLAWrapper(Node):
             #self.get_logger().info(f"Updated joint position: {name} = {position}")
 
     def gripper_callback(self, msg):
-        self.current_positions['gripper'] = msg.data
+        self.current_positions['gripper'] = msg.external_width
         #self.get_logger().info(f"Updated gripper position: {msg.data}")
 
     def image_callback(self, msg):
@@ -171,7 +189,11 @@ class VLAWrapper(Node):
         self.vla_string = vla_string
 
         self.step_count = 0
+        self.robot_ready = True
         self.policy.reset()
+
+    def robot_ready_callback(self, msg):
+        self.robot_ready = msg.data
 
     def vla_update_callback(self):
         def convert_image_to_tensor(image_msg):
@@ -204,6 +226,9 @@ class VLAWrapper(Node):
             self.get_logger().warning(f'Mangler joint states for {missing}, springer over', throttle_duration_sec=2.0)
             return
 
+        if not self.robot_ready:
+            return  # robotten kører stadig den forrige chunk
+
         img_tensor = convert_image_to_tensor(self.current_image)
         depth_img_tensor = depth_image_to_tensor(self.current_depth_image)
         
@@ -212,7 +237,7 @@ class VLAWrapper(Node):
 
         frame['observation.images.camera1'] = img_tensor
         frame['observation.images.camera2'] = depth_img_tensor 
-        self.current_positions['gripper'] = self.current_positions.get('gripper', GRIPPER_DEFAULT_MM )  # Default to 47.0 if not available
+        self.current_positions['gripper'] = self.current_positions.get('gripper', GRIPPER_DEFAULT_MM )  # Default to 37.0 if not available
 
         self.get_logger().info('Image converted to tensor and added to observation frame')
         state = [self.current_positions[j] for j in JOINT_NAMES] + [self.current_positions['gripper']]
@@ -220,31 +245,59 @@ class VLAWrapper(Node):
 
         batch = self.preprocess(frame)
         self.get_logger().info('Observation frame preprocessed for VLA model')
+
+        chunk = self.predict_chunk(batch)
+        self.get_logger().info(f'Predicted chunk with {len(chunk)} steps')
+
+        if not self.chunk_starts_near_robot(chunk):
+            self.vla_string = None  # stop tasken i stedet for at lave et stort hop
+            return
+
+        self.publish_chunk(chunk)
+        self.robot_ready = False
+        self.step_count += len(chunk)
+
+    def predict_chunk(self, batch):
+        """Returnerer de næste STEPS_PER_CHUNK actions som numpy-array (steps x 7).
+
+        Hver række er [6 joint-vinkler i rad, gripper i mm] for ét step frem i tiden.
+        """
         with torch.inference_mode():
-            pred_action = self.policy.select_action(batch)
-            pred_action = self.postprocess(pred_action)
-        self.get_logger().info('Predicted action from VLA model')
+            chunk = self.policy.predict_action_chunk(batch)  # (1, steps, 7), normaliseret
+            chunk = self.postprocess(chunk)                    # tilbage til rad og mm
+        return chunk.cpu().numpy()[0][:STEPS_PER_CHUNK]
 
-        # action = næste joint state: [6 joint-vinkler i rad, gripper i mm]
-        action = pred_action.cpu().numpy()[0]
-        print(f"Predicted action: {action}")
+    def current_joint_angles(self):
+        return np.array([self.current_positions[j] for j in JOINT_NAMES])
 
-        joint_cmd = RosJointState()
-        joint_cmd.header.stamp = self.get_clock().now().to_msg()
-        joint_cmd.name = JOINT_NAMES
-        joint_cmd.position = [float(a) for a in action[:6]]
+    def chunk_starts_near_robot(self, chunk):
+        """Sikkerhedstjek: chunkens første punkt skal ligge tæt på hvor robotten er nu."""
+        jump = np.max(np.abs(chunk[0][:6] - self.current_joint_angles()))
+        if jump > MAX_START_JUMP_RAD:
+            self.get_logger().error(f'Chunk starter {jump:.2f} rad fra robotten, stopper tasken')
+            return False
+        return True
 
-        gripper_value = Float32(data=float(action[6]))
-        self.get_logger().info('Predicted gripper value: %s' % gripper_value)
+    def trajectory_point(self, joint_angles, step):
+        point = JointTrajectoryPoint()
+        point.positions = [float(a) for a in joint_angles]
+        point.time_from_start = Duration(seconds=step * SECONDS_PER_STEP * SLOWDOWN).to_msg()
+        return point
 
-        self.step_count += 1 
+    def publish_chunk(self, chunk):
+        trajectory = JointTrajectory()
+        trajectory.joint_names = JOINT_NAMES
 
-        self.publish_joints(joint_cmd)
-        self.publish_gripper(gripper_value=gripper_value)    
-    
-    def publish_joints(self, joint_cmd):
-        self.publisher_joints.publish(joint_cmd)
-        self.get_logger().info('Publishing joint command: %s' % list(joint_cmd.position))
+        # Punkt 0 er hvor robotten er nu, så MoveIt accepterer startpunktet
+        trajectory.points.append(self.trajectory_point(self.current_joint_angles(), 0))
+        for step, action in enumerate(chunk, start=1):
+            trajectory.points.append(self.trajectory_point(action[:6], step))
+
+        self.publisher_trajectory.publish(trajectory)
+        self.get_logger().info(f'Publishing trajectory with {len(chunk)} steps')
+
+        # Gripperen følger chunkens sidste punkt
+        self.publish_gripper(Float32(data=float(chunk[-1][6])))
 
     def publish_gripper(self, gripper_value):
         self.publisher_gripper_.publish(gripper_value)

@@ -3,7 +3,8 @@ import rclpy
 
 from robot_integration.robot.ur_controller_moveit import URMoveItController
 
-from sensor_msgs.msg import JointState
+from std_msgs.msg import Bool
+from trajectory_msgs.msg import JointTrajectory
 
 # [shoulder_pan, shoulder_lift, elbow, wrist_1, wrist_2, wrist_3]
 
@@ -22,24 +23,30 @@ class MoveItController(Node):
 
         self.controller = URMoveItController()
 
-        self.joint_subscriber = self.create_subscription(
-        JointState,
-        '/vla_publisher/joint_command',
-        self.joint_callback,
+        self.trajectory_subscriber = self.create_subscription(
+        JointTrajectory,
+        '/vla_publisher/joint_trajectory',
+        self.trajectory_callback,
         1,
         )
 
-    def joint_callback(self, msg):
-        # Sorter efter navn, så rækkefølgen altid matcher MoveIt-gruppen
-        positions = dict(zip(msg.name, msg.position))
-        missing = [j for j in self.controller.JOINT_NAMES if j not in positions]
-        if missing:
-            self.get_logger().error(f"Joint command mangler {missing}, ignorerer")
-            return
+        # Fortæller vla_wrapper at robotten er klar til næste chunk
+        self.ready_publisher = self.create_publisher(
+        Bool,
+        '/vla_publisher/robot_ready',
+        1,
+        )
 
-        target = [positions[j] for j in self.controller.JOINT_NAMES]
-        self.get_logger().info(f"Received joint command: {target}")
-        self.controller.move_joints(target)
+    def trajectory_callback(self, msg):
+        missing = [j for j in self.controller.JOINT_NAMES if j not in msg.joint_names]
+        if missing:
+            self.get_logger().error(f"Trajectory mangler {missing}, ignorerer")
+        else:
+            self.get_logger().info(f"Received trajectory with {len(msg.points)} points")
+            self.controller.execute_joint_trajectory(msg)
+
+        # Altid klar igen bagefter, også hvis det fejlede, så loopet ikke fryser
+        self.ready_publisher.publish(Bool(data=True))
 
 def main():
     rclpy.init()
