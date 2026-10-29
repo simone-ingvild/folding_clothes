@@ -33,8 +33,8 @@ JOINT_NAMES = [
     "wrist_2_joint",
     "wrist_3_joint",
 ]
-# Bruges indtil /gripper_state publiceres. 37 mm = åben (max i datasættet)
-GRIPPER_DEFAULT_MM = 37.0
+# Bruges indtil /gripper_state publiceres. 47 mm = åben (max i datasættet)
+GRIPPER_DEFAULT_MM = 47.0
 
 # Python 3.14 patch til draccus / argparse
 def _clean_type_kwargs(kwargs):
@@ -111,10 +111,7 @@ class VLAWrapper(Node):
             '/vla_publisher/gripper',
             10
         )
-        from datasets import load_dataset
-
-        # Login using e.g. `huggingface-cli login` to access this dataset
-        #ds = load_dataset("favn/folding_shirts")
+        
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.model_id = "/home/charlotte/folding_clothes/lerobot_dataset/trained_dataset/lerobot_dataset_train_output/checkpoints/last/pretrained_model"
         self.policy = SmolVLAPolicy.from_pretrained(self.model_id).to(self.device).eval()
@@ -136,8 +133,6 @@ class VLAWrapper(Node):
 
     def depth_image_callback(self, msg):
         self.current_depth_image = msg
-
-    
 
     def depth_to_rgb(self, depth_arr, header=None):
         d = np.clip(depth_arr.astype(np.float32), DEPTH_MIN_MM, DEPTH_MAX_MM)
@@ -189,12 +184,10 @@ class VLAWrapper(Node):
 
         frame['observation.images.camera1'] = img_tensor
         frame['observation.images.camera2'] = depth_img_tensor 
-        self.current_positions['gripper'] = self.current_positions.get('gripper', 47.0)  # Default to 0.0 if not available
+        self.current_positions['gripper'] = self.current_positions.get('gripper', GRIPPER_DEFAULT_MM )  # Default to 47.0 if not available
 
         self.get_logger().info('Image converted to tensor and added to observation frame')
-        # State = 6 joints (fast rækkefølge) + gripper i mm
-        gripper_mm = self.current_positions.get('gripper', GRIPPER_DEFAULT_MM)
-        state = [self.current_positions[j] for j in JOINT_NAMES] + [gripper_mm]
+        state = [self.current_positions[j] for j in JOINT_NAMES]
         frame["observation.state"] = torch.tensor(state, dtype=torch.float32).to(self.device)
 
         batch = self.preprocess(frame)
