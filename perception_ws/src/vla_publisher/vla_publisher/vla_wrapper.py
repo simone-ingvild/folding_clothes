@@ -24,6 +24,8 @@ from sensor_msgs.msg import Image as RosImage
 DEPTH_MIN_MM = 400
 DEPTH_MAX_MM = 1400
 
+MAX_STEPS = 12 * 30  # 30 s at 12 Hz
+
 # Samme rækkefølge som observation.state/action i datasættet (mcap_to_lerobot.py)
 JOINT_NAMES = [
     "shoulder_pan_joint",
@@ -65,6 +67,7 @@ class VLAWrapper(Node):
         self.vla_string = None
 
         timer_period = 1/12 # 12 Hz
+        self.step_count = 0
 
         self.subscription_color_ = self.create_subscription(
             RosImage,
@@ -167,6 +170,7 @@ class VLAWrapper(Node):
         self.get_logger().info(f"Received VLA string: {vla_string}")
         self.vla_string = vla_string
 
+        self.step_count = 0
         self.policy.reset()
 
     def vla_update_callback(self):
@@ -184,6 +188,12 @@ class VLAWrapper(Node):
             depth_image_rgb = self.depth_to_rgb(depth_image_decode)
             
             return convert_image_to_tensor(depth_image_rgb)
+
+        if self.step_count >= MAX_STEPS:
+            self.get_logger().info(f'Task færdig efter {MAX_STEPS} steps')
+            self.vla_string = None
+            self.policy.reset()
+            return
 
         if self.current_image is None or self.current_depth_image is None or self.vla_string is None:
             self.get_logger().warning('Mangler billede eller VLA string, springer over', throttle_duration_sec=2.0)
@@ -227,8 +237,10 @@ class VLAWrapper(Node):
         gripper_value = Float32(data=float(action[6]))
         self.get_logger().info('Predicted gripper value: %s' % gripper_value)
 
+        self.step_count += 1 
+
         self.publish_joints(joint_cmd)
-        self.publish_gripper(gripper_value=gripper_value)
+        self.publish_gripper(gripper_value=gripper_value)    
     
     def publish_joints(self, joint_cmd):
         self.publisher_joints.publish(joint_cmd)
