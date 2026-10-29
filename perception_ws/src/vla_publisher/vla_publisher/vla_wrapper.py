@@ -156,7 +156,7 @@ class VLAWrapper(Node):
             task = {"task": String.data,}
             return task
 
-        print(self.current_positions)
+        self.get_logger().info(f"Current positions: {self.current_positions}")
 
         depth_image_decode = self.decode_depth(self.current_depth_image)
 
@@ -170,17 +170,19 @@ class VLAWrapper(Node):
 
         frame['observation.images.camera1'] = img_tensor
         frame['observation.images.camera2'] = depth_img_tensor 
+        self.current_positions['gripper'] = self.current_positions.get('gripper', 47.0)  # Default to 0.0 if not available
 
         self.get_logger().info('Image converted to tensor and added to observation frame')
         frame["observation.state"] = torch.tensor(list(self.current_positions.values())).to(self.device)
 
         batch = self.preprocess(frame)
+        self.get_logger().info('Observation frame preprocessed for VLA model')
         with torch.inference_mode():
             pred_action = self.policy.select_action(batch)
             pred_action = self.postprocess(pred_action)
         self.get_logger().info('Predicted action from VLA model')
 
-        print(f"Predicted action: {pred_action.cpu().numpy()[0]}")
+        self.get_logger().info(f"Predicted action: {pred_action.cpu().numpy()[0]}")
 
         # VLA laver pose some bliver sendt videre til publisheren 
         pose = Pose()
