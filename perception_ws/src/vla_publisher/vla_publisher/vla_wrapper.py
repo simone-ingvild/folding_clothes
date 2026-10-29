@@ -62,19 +62,22 @@ class VLAWrapper(Node):
 
         self.current_image = None
         self.current_depth_image = None
+        self.vla_string = None
+
+        timer_period = 1/12 # 12 Hz
 
         self.subscription_color_ = self.create_subscription(
             RosImage,
             '/camera/camera/color/image_raw',
             self.image_callback,
-            10
+            1
         )
 
         self.subscription_depth_ = self.create_subscription(
             RosImage,
             '/camera/camera/depth/image_rect_raw',
             self.depth_image_callback,
-            10
+            1
         )
 
         self.subscription_vla_ = self.create_subscription(
@@ -106,6 +109,13 @@ class VLAWrapper(Node):
             10
         )
 
+        self.timer = self.create_timer( 
+            timer_period,
+            self.vla_update_callback
+        )
+
+
+
         self.publisher_gripper_ = self.create_publisher(
             Float32,
             '/vla_publisher/gripper',
@@ -118,6 +128,7 @@ class VLAWrapper(Node):
         self.preprocess, self.postprocess = make_pre_post_processors(self.policy.config, self.model_id,
                                                            preprocessor_overrides={"device_processor": {"device": str(self.device)}},
         )
+
 
     def joint_state_callback(self, msg):
         for name, position in zip(msg.name, msg.position):
@@ -152,66 +163,76 @@ class VLAWrapper(Node):
         return arr
     
     def vla_callback(self, msg):
+        vla_string = msg.data
+        self.get_logger().info(f"Received VLA string: {vla_string}")
+        self.vla_string = vla_string
 
-        def convert_image_to_tensor(image_msg):
-            np_image = np.frombuffer(image_msg.data, dtype=np.uint8).reshape((image_msg.height, image_msg.width, 3))
-            img_tensor = TF.to_tensor(np_image).to(self.device)
-            return img_tensor
+        self.policy.reset()
 
-        def string_task(String):
-            task = {"task": String.data,}
-            return task
+    def vla_update_callback(self):
+            def convert_image_to_tensor(image_msg):
+                np_image = np.frombuffer(image_msg.data, dtype=np.uint8).reshape((image_msg.height, image_msg.width, 3))
+                img_tensor = TF.to_tensor(np_image).to(self.device)
+                return img_tensor
 
-        print(self.current_positions)
+            def string_task(String):
+                task = {"task": String.data,}
+                return task
 
-        if self.current_image is None or self.current_depth_image is None:
-            self.get_logger().warn('Mangler kamerabilleder, springer over')
-            return
-        missing = [j for j in JOINT_NAMES if j not in self.current_positions]
-        if missing:
-            self.get_logger().warn(f'Mangler joint states for {missing}, springer over')
-            return
+            def image_to_tensor(img_msg):
+                if img_msg is None or self.current_depth_image is None:
+                    self.get_logger().warn('Mangler kamerabilleder, springer over')
+                
+                return convert_image_to_tensor(img_msg)
 
-        depth_image_decode = self.decode_depth(self.current_depth_image)
+            def depth_image_to_tensor(depth_msg):
+                depth_image_decode = self.decode_depth(depth_msg)
+                depth_image_rgb = self.depth_to_rgb(depth_image_decode)
+                
+                return convert_image_to_tensor(depth_image_rgb)
 
-        depth_image_rgb = self.depth_to_rgb(depth_image_decode)
+                    
+            missing = [j for j in JOINT_NAMES if j not in self.current_positions]
+            if missing:
+                self.get_logger().warn(f'Mangler joint states for {missing}, springer over')
+                return
+    
+            img_tensor = convert_image_to_tensor(self.current_image)
+            depth_img_tensor = depth_image_to_tensor(self.current_depth_image)
+            
+            # 3. Opret observation-dictionary med billeder, robot-tilstand og opgave-instruktion
+            frame = string_task(self.vla_string)
 
-        img_tensor = convert_image_to_tensor(self.current_image)
-        depth_img_tensor = convert_image_to_tensor(depth_image_rgb)
-        
-        # 3. Opret observation-dictionary med billeder, robot-tilstand og opgave-instruktion
-        frame = string_task(msg)
+            frame['observation.images.camera1'] = img_tensor
+            frame['observation.images.camera2'] = depth_img_tensor 
+            self.current_positions['gripper'] = self.current_positions.get('gripper', GRIPPER_DEFAULT_MM )  # Default to 47.0 if not available
 
-        frame['observation.images.camera1'] = img_tensor
-        frame['observation.images.camera2'] = depth_img_tensor 
-        self.current_positions['gripper'] = self.current_positions.get('gripper', GRIPPER_DEFAULT_MM )  # Default to 47.0 if not available
+            self.get_logger().info('Image converted to tensor and added to observation frame')
+            state = [self.current_positions[j] for j in JOINT_NAMES]
+            frame["observation.state"] = torch.tensor(state, dtype=torch.float32).to(self.device)
 
-        self.get_logger().info('Image converted to tensor and added to observation frame')
-        state = [self.current_positions[j] for j in JOINT_NAMES]
-        frame["observation.state"] = torch.tensor(state, dtype=torch.float32).to(self.device)
+            batch = self.preprocess(frame)
+            self.get_logger().info('Observation frame preprocessed for VLA model')
+            with torch.inference_mode():
+                pred_action = self.policy.select_action(batch)
+                pred_action = self.postprocess(pred_action)
+            self.get_logger().info('Predicted action from VLA model')
 
-        batch = self.preprocess(frame)
-        self.get_logger().info('Observation frame preprocessed for VLA model')
-        with torch.inference_mode():
-            pred_action = self.policy.select_action(batch)
-            pred_action = self.postprocess(pred_action)
-        self.get_logger().info('Predicted action from VLA model')
+            # action = næste joint state: [6 joint-vinkler i rad, gripper i mm]
+            action = pred_action.cpu().numpy()[0]
+            print(f"Predicted action: {action}")
 
-        # action = næste joint state: [6 joint-vinkler i rad, gripper i mm]
-        action = pred_action.cpu().numpy()[0]
-        print(f"Predicted action: {action}")
+            joint_cmd = RosJointState()
+            joint_cmd.header.stamp = self.get_clock().now().to_msg()
+            joint_cmd.name = JOINT_NAMES
+            joint_cmd.position = [float(a) for a in action[:6]]
 
-        joint_cmd = RosJointState()
-        joint_cmd.header.stamp = self.get_clock().now().to_msg()
-        joint_cmd.name = JOINT_NAMES
-        joint_cmd.position = [float(a) for a in action[:6]]
+            gripper_value = Float32(data=float(action[6]))
+            self.get_logger().info('Predicted gripper value: %s' % gripper_value)
 
-        gripper_value = Float32(data=float(action[6]))
-        self.get_logger().info('Predicted gripper value: %s' % gripper_value)
-
-        self.publish_joints(joint_cmd)
-        self.publish_gripper(gripper_value=gripper_value)
-
+            self.publish_joints(joint_cmd)
+            self.publish_gripper(gripper_value=gripper_value)
+    
     def publish_joints(self, joint_cmd):
         self.publisher_joints.publish(joint_cmd)
         self.get_logger().info('Publishing joint command: %s' % list(joint_cmd.position))
@@ -219,6 +240,7 @@ class VLAWrapper(Node):
     def publish_gripper(self, gripper_value):
         self.publisher_gripper_.publish(gripper_value)
         self.get_logger().info('Publishing gripper value: %s' % gripper_value)
+
 
 
 def main(args=None):
