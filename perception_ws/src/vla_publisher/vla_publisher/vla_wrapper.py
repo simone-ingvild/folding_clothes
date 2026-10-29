@@ -34,7 +34,7 @@ MAX_STEPS = 12 * 30  # 30 s at 12 Hz
 STEPS_PER_CHUNK = 50        # hvor mange af modellens actions vi kører før næste observation
 SECONDS_PER_STEP = 1 / 12   # datasættet er samplet med 12 fps
 SLOWDOWN = 2.0              # 1.0 = samme fart som demoerne, 2.0 = halv fart
-MAX_START_JUMP_RAD = 0.1    # afvis chunken hvis første punkt er længere væk end dette
+MAX_START_JUMP_RAD = 0.2    # afvis chunken hvis første punkt er længere væk end dette
 
 # Samme rækkefølge som observation.state/action i datasættet (mcap_to_lerobot.py)
 JOINT_NAMES = [
