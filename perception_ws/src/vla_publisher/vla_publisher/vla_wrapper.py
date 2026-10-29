@@ -18,6 +18,10 @@ import argparse
 import draccus.wrappers.suppressing_argparse
 from PIL import Image
 
+
+from cv_bridge import CvBridge
+from sensor_msgs.msg import Image as RosImage
+
 DEPTH_MIN_MM = 400 
 DEPTH_MAX_MM = 1400
 
@@ -120,22 +124,23 @@ class VLAWrapper(Node):
     def depth_image_callback(self, msg):
         self.current_depth_image = msg
 
-    def depth_to_rgb(depth_arr):
+    self.bridge = CvBridge()  # gerne som self.bridge i noden
+
+    def depth_to_rgb(depth_arr, header=None):
         d = np.clip(depth_arr.astype(np.float32), DEPTH_MIN_MM, DEPTH_MAX_MM)
         d8 = ((d - DEPTH_MIN_MM) / (DEPTH_MAX_MM - DEPTH_MIN_MM) * 255).astype(np.uint8)
-        return Image.fromarray(np.repeat(d8[:, :, None], 3, axis=2))
+        rgb = np.repeat(d8[:, :, None], 3, axis=2)
+        msg = self.bridge.cv2_to_imgmsg(rgb, encoding="rgb8")
+        if header is not None:
+            msg.header = header  # behold stamp/frame_id fra det originale depth-billede
+        return msg
 
     def decode_depth(msg):
-        h, w = int(msg.height), int(msg.width)
-        # Depth‑billedet er ofte uint16‑encoded.
-        raw = np.frombuffer(msg.data, dtype=np.uint16)
-        # Nogle ROS‑bag‑optagelser bruger en “step” (linjelængde) større end w.
-        step = int(msg.step) if hasattr(msg, "step") else w * 2
-        row_bytes = w * 2  # 2 bytes per pixel for uint16
-        if step < row_bytes or raw.size < h * step // 2:
-            raise ValueError("Uventet størrelse på depth‑data.")
-        arr = raw[:h * step // 2].reshape(h, step // 2)[:, :w]
-        return np.ascontiguousarray(arr)
+        arr = self.bridge.imgmsg_to_cv2(msg, desired_encoding="passthrough")
+        if msg.encoding == "32FC1":       # nogle kameraer sender meter som float
+            arr = (np.nan_to_num(arr) * 1000.0).astype(np.uint16)
+        elif msg.encoding not in ("16UC1", "mono16"):
+            raise ValueError(f"Uventet depth-encoding: {msg.encoding}")
     
     def vla_callback(self, msg):
 
@@ -153,8 +158,6 @@ class VLAWrapper(Node):
         print("Color image:",self.current_image.shape)
 
         depth_image_rgb = self.depth_to_rgb(self.decode_depth(self.current_depth_image))
-
-        self.current_positions['gripper'] = 0.0  # Append a dummy value for the gripper joint
 
         img_tensor = convert_image_to_tensor(self.current_image)
         depth_img_tensor = convert_image_to_tensor(depth_image_rgb)
