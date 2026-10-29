@@ -189,6 +189,7 @@ class VLAWrapper(Node):
 
         frame['observation.images.camera1'] = img_tensor
         frame['observation.images.camera2'] = depth_img_tensor 
+        self.current_positions['gripper'] = self.current_positions.get('gripper', 47.0)  # Default to 0.0 if not available
 
         self.get_logger().info('Image converted to tensor and added to observation frame')
         # State = 6 joints (fast rækkefølge) + gripper i mm
@@ -197,6 +198,7 @@ class VLAWrapper(Node):
         frame["observation.state"] = torch.tensor(state, dtype=torch.float32).to(self.device)
 
         batch = self.preprocess(frame)
+        self.get_logger().info('Observation frame preprocessed for VLA model')
         with torch.inference_mode():
             pred_action = self.policy.select_action(batch)
             pred_action = self.postprocess(pred_action)
