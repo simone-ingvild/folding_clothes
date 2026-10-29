@@ -108,7 +108,8 @@ class URMoveItController(Node):
         )
 
         # Allow the controller action client to finish DDS discovery.
-        time.sleep(2.0)
+        # Why is it asleep? 
+        #time.sleep(2.0)
 
         execution_status = self.moveit.execute(
             plan_result.trajectory,

@@ -26,7 +26,7 @@ class MoveItController(Node):
         JointState,
         '/vla_publisher/joint_command',
         self.joint_callback,
-        10
+        1,
         )
 
     def joint_callback(self, msg):
