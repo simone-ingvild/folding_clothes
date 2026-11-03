@@ -47,6 +47,7 @@ sys.argv = [
     "--output_dir=/home/charlotte/folding_clothes/lerobot_dataset_train_output",
     "--dataset.video_backend=pyav",
     "--policy.push_to_hub=false",
+    "--dataset.image_transforms.enable=true",
 ]
 # ────────────────────────────────────────────────────────────────
 

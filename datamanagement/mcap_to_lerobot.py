@@ -7,6 +7,15 @@ Forbedret version af dataset_from_mcap_faster.py med:
   - Validering efter konvertering
 """
 
+### example of running this script:
+# python3 folding_clothes/datamanagement/mcap_to_lerobot.py \
+#     --input ~/folding_clothes/episodes_cropped \
+#     --output ~/folding_clothes/lerobot_dataset_aug \
+#     --repo-id favn/folding_shirts \
+#     --fps 12 \
+#     --robot-type ur5 \
+#     --confirm-clean-output
+
 import argparse
 import json
 import sys
@@ -158,7 +167,7 @@ def nearest(times, target):
 
 # ── Scanning og frame-udskrivning ───────────────────────────────
 
-def scan_file(path, typestore, fps):
+def scan_file(path, typestore, fps, offset = 0):
     """Første gennemløb: tidsstempler og robottilstande, ingen billedpixels."""
     image_times = []
     joints = []
@@ -199,6 +208,7 @@ def scan_file(path, typestore, fps):
         )
 
     image_times.sort()
+
     joints.sort(key=lambda x: x[0])
     grippers.sort(key=lambda x: x[0])
     joint_times = [x[0] for x in joints]
@@ -206,7 +216,8 @@ def scan_file(path, typestore, fps):
 
     # Fast samplingfrekvens. Vælg nærmeste billede for hvert tidspunkt.
     period = int(1_000_000_000 / fps)
-    sample_times = list(range(image_times[0], image_times[-1] + 1, period))
+    print(image_times[0], image_times[-1], period)
+    sample_times = list(range(image_times[0] + offset*1_000_000_000, image_times[-1] + 1 + offset*1_000_000_000, period))
 
     states = []
     wanted = {}
@@ -442,7 +453,7 @@ def main():
                 image_count = first_image_count
             else:
                 states, wanted, this_shape, image_count = scan_file(
-                    mcap_file, typestore, args.fps
+                    mcap_file, typestore, args.fps, offset = 0
                 )
                 if this_shape != shape:
                     raise ValueError(
@@ -468,6 +479,36 @@ def main():
                 f"  ✓ Gemt episode med {count} frames. Total: {total_frames}",
                 flush=True,
             )
+
+            # Same episode again with 41 offset to get more episodes
+            states, wanted, this_shape, image_count = scan_file(
+                mcap_file, typestore, args.fps, offset = 41
+            )
+            if this_shape != shape:
+                raise ValueError(
+                    f"{mcap_file.name} har billedstørrelse {this_shape}, "
+                    f"men første fil havde {shape}."
+                )
+
+            actions = build_actions(states)
+
+            count = append_episode_frames(
+                mcap_file, typestore, states, actions, wanted, dataset, task
+            )
+            dataset.save_episode()
+            total_frames += count
+            log.append({
+                "episode_dir": ep_dir.name,
+                "file": str(mcap_file),
+                "task": task,
+                "camera_messages": image_count,
+                "frames": count,
+            })
+            print(
+                f"  ✓ Gemt episode med {count} frames. Total: {total_frames}",
+                flush=True,
+            )
+
         except Exception as e:
             print(f"  ✗ FEJL: {e}", file=sys.stderr, flush=True)
             failed.append({"episode_dir": ep_dir.name, "error": str(e)})
