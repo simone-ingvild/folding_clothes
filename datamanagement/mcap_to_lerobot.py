@@ -62,6 +62,7 @@ TASK_MAP = {
     "bot_l": "fold the left bottom corner of the shirt",
     "fin_l": "perform the left final fold of the shirt",
     "tur": "turn the shirt over",
+    "fol": "fold the shirt",
 }
 
 def infer_task(episode_name: str) -> str:
