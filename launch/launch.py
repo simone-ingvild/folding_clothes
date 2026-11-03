@@ -49,18 +49,18 @@ def generate_launch_description():
         #     package='vla_publisher',
         #     executable='manual_prompter',
         #     name='sim'
+        # # ),
+        # Node(
+        #     package='vla_publisher',
+        #     executable='vla_wrapper',
+        #     name='sim'
         # ),
-        Node(
-            package='vla_publisher',
-            executable='vla_wrapper',
-            name='sim'
-        ),
         
-        Node(
-            package='robot_integration',
-            executable='moveit_controller',
-            name='sim'
-        ),
+        # Node(
+        #     package='robot_integration',
+        #     executable='moveit_controller',
+        #     name='sim'
+        #),
         Node(
             package= 'onrobot_2fg7',
             executable= 'grip',

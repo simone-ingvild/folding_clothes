@@ -57,18 +57,12 @@ ros2 run onrobot_2fg7 grip --ros-args -p ip:=192.168.1.101
 ```bash
 ros2 launch launch/launch.py
 ```
-### Terminal 2
-# Åbn gripperen i ny terminal:
-
-```bash
-ros2 run onrobot_2fg7 grip --ros-args -p ip:=192.168.1.101
-```
-### Terminal 3 - Styr gripper
+### Terminal 2 - Styr gripper
 ```bash
 ros2 run robot_integration gripper_teleop
 ```
 
-### Terminal 4 - data indsamling
+### Terminal 3 - data indsamling
 # Ros bag
 ```bash
 ros2 bag record -o episodes/shirt_001_arm_r --topics /camera/camera/color/image_raw /joint_states /gripper_state /camera/camera/depth/image_rect_raw
