@@ -55,9 +55,12 @@ DEPTH_MAX_MM = 1400  # alt længere væk end 1.4 m bliver hvidt;
 # Suffixerne matches i rækkefølge, så den første der passer vinder.
 TASK_MAP = {
     "dup": "pad the shirt flat",
-    "arm": "fold the sleeve of the shirt",
-    "bot": "fold the bottom corner of the shirt",
-    "fin": "perform the final fold of the shirt",
+    "arm_r": "fold the right sleeve of the shirt",
+    "bot_r": "fold the right bottom corner of the shirt",
+    "fin_r": "perform the right final fold of the shirt",
+    "arm_l": "fold the left sleeve of the shirt",
+    "bot_l": "fold the left bottom corner of the shirt",
+    "fin_l": "perform the left final fold of the shirt",
     "tur": "turn the shirt over",
 }
 
@@ -216,7 +219,6 @@ def scan_file(path, typestore, fps, offset = 0):
 
     # Fast samplingfrekvens. Vælg nærmeste billede for hvert tidspunkt.
     period = int(1_000_000_000 / fps)
-    print(image_times[0], image_times[-1], period)
     sample_times = list(range(image_times[0] + offset*1_000_000_000, image_times[-1] + 1 + offset*1_000_000_000, period))
 
     states = []
