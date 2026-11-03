@@ -281,14 +281,14 @@ class LPAPGraspPublisher(Node):
             Image,
             "/camera/camera/aligned_depth_to_color/image_raw",
             self.depth_callback,
-            10,
+            1,
         )
 
         self.image_subscription = self.create_subscription(
             Image,
             "/camera/camera/color/image_raw",
             self.image_callback,
-            10,
+            1,
         )
 
         self.get_logger().info(

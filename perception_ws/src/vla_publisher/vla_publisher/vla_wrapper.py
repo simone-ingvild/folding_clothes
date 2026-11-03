@@ -135,7 +135,14 @@ class VLAWrapper(Node):
             self.vla_update_callback
         )
 
+        self.shirt_status = None
 
+        self.subscription_shirt_stop_condition = self.create_subscription(
+            String,
+            '/folding/unfolding_status',
+            self.shirt_stop_condition_callback,
+            10
+        )
 
         self.publisher_gripper_ = self.create_publisher(
             Float32,
@@ -150,6 +157,9 @@ class VLAWrapper(Node):
                                                            preprocessor_overrides={"device_processor": {"device": str(self.device)}},
         )
 
+    def shirt_stop_condition_callback(self, msg):
+        self.shirt_status = msg.data
+        self.get_logger().info(f"Received shirt stop condition: {self.shirt_status}")
 
     def joint_state_callback(self, msg):
         for name, position in zip(msg.name, msg.position):
@@ -190,6 +200,7 @@ class VLAWrapper(Node):
 
         self.step_count = 0
         self.robot_ready = True
+        self.shirt_status = None  # ignorer en gammel STOP hvis LPAP-noden er død
         self.policy.reset()
 
     def robot_ready_callback(self, msg):
@@ -210,9 +221,12 @@ class VLAWrapper(Node):
             depth_image_rgb = self.depth_to_rgb(depth_image_decode)
             
             return convert_image_to_tensor(depth_image_rgb)
+        if self.vla_string is None:
+            return  # ingen opgave at køre
 
-        if self.step_count >= MAX_STEPS:
-            self.get_logger().info(f'Task færdig efter {MAX_STEPS} steps')
+        if self.step_count >= MAX_STEPS or (self.shirt_status == "STOP"):
+            reason = 'trøjen er foldet ud (STOP)' if self.shirt_status == "STOP" else f'{MAX_STEPS} steps'
+            self.get_logger().info(f'Task færdig efter {self.step_count} steps: {reason}')
             self.vla_string = None
             self.policy.reset()
             return
