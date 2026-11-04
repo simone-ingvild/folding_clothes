@@ -20,6 +20,31 @@ def _safe_getitem(self, idx):
 LeRobotDataset.__getitem__ = _safe_getitem
 
 
+# Extra image augmentations, added to lerobot's standard ones
+# (used when --dataset.image_transforms.enable=true)
+try:  # lerobot >= 0.5
+    from lerobot.transforms import transforms as lerobot_transforms
+except ImportError:  # lerobot 0.4.x
+    from lerobot.datasets import transforms as lerobot_transforms
+ImageTransforms, ImageTransformConfig = lerobot_transforms.ImageTransforms, lerobot_transforms.ImageTransformConfig
+
+# Newer lerobot has its own GaussianNoise (random std, 0-255 scale); otherwise torchvision's (fixed sigma, 0-1 scale)
+NOISE_KWARGS = {"std": (5.0, 25.0)} if hasattr(lerobot_transforms, "GaussianNoise") else {"sigma": 0.05}
+
+EXTRA_TRANSFORMS = {
+    # Replace a random rectangle with noise
+    "remove_rectangle": ImageTransformConfig(type="RandomErasing", kwargs={"p": 1.0, "scale": (0.02, 0.15), "value": "random"}),
+    # Add camera-like Gaussian noise
+    "gaussian_noise": ImageTransformConfig(type="GaussianNoise", kwargs=NOISE_KWARGS),
+}
+
+_orig_image_transforms_init = ImageTransforms.__init__
+def _image_transforms_init_with_extras(self, cfg):
+    cfg.tfs.update(EXTRA_TRANSFORMS)
+    _orig_image_transforms_init(self, cfg)
+ImageTransforms.__init__ = _image_transforms_init_with_extras
+
+
 # Python 3.14 patch
 def _clean_type_kwargs(kwargs):
     if 'type' in kwargs and not callable(kwargs['type']):
