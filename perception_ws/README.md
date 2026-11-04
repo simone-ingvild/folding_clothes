@@ -8,6 +8,24 @@ python3.14 -m pip install lerobot
 python3.14 -m pip install av 
 pip install num2words
 ```
+## Install packages for 3d Mouse
+```bash
+pip install pyspacemouse
+pip uninstall hid pip install --force-reinstall hidapi
+sudo apt-get install libhidapi-dev
+```
+## Check if the mouse is connected
+```bash
+# On Ubuntu, you also need the udev rules for non-root access
+sudo tee /etc/udev/rules.d/99-spacemouse.rules <<'EOF'
+SUBSYSTEM=="usb", ATTR{idVendor}=="256f", MODE="0666"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="256f", MODE="0666"
+EOF
+sudo udevadm control --reload-rules && sudo udevadm trigger
+
+python3 -c "import pyspacemouse; print(pyspacemouse.get_connected_devices())"
+```
+
 
 ## Setup
 
