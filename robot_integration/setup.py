@@ -30,6 +30,7 @@ setup(
             'moveit_test = robot_integration.robot.moveit_test:main',
             'moveit_controller = robot_integration.robot.moveit_controller:main',
             'grasp_point_pipeline = robot_integration.camera.grasp_point_pipeline:main',
+            'robot_teleop = robot_integration.robot.teleop_3dmouse:main',
         ],
     },
     
