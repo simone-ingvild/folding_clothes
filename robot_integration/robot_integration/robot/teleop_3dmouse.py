@@ -49,8 +49,8 @@ class SpaceMouseTeleop(Node):
         # SpaceMouse axes -> robot EEF frame
         # NOTE: axis mapping depends on your robot's base frame convention.
         # These defaults work for OpenArm 1 and ViperX with Z-up, X-forward.
-        msg.linear.x = self.apply_dead_zone(state.y) * self.linear_scale
-        msg.linear.y = self.apply_dead_zone(state.x) * -self.linear_scale
+        msg.linear.x = self.apply_dead_zone(state.x) * self.linear_scale
+        msg.linear.y = self.apply_dead_zone(state.y) * self.linear_scale
         msg.linear.z = self.apply_dead_zone(state.z) * self.linear_scale
         msg.angular.x = self.apply_dead_zone(state.roll) * self.angular_scale
         msg.angular.y = self.apply_dead_zone(state.pitch) * self.angular_scale
