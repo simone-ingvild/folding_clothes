@@ -48,41 +48,50 @@ source ~/folding_clothes/install/setup.bash
 source ~/onrobot_ws/install/setup.bash
 ```
 
-## Run
+# Run
 
-### Terminal 1
+## Terminal 1
 ```bash
 colcon build 
 ros2 run vla_publisher vla_wrapper
 ```
 
-### Terminal 2
+## Terminal 2
 ```bash
 
 ros2 launch realsense2_camera rs_launch.py
 ```
 
-### Terminal 3
+## Terminal 3
 # Åbn gripperen i ny terminal:
 
 ```bash
 ros2 run onrobot_2fg7 grip --ros-args -p ip:=192.168.1.101
 ```
 
-#### Data Indsamling
-### Terminal 1
-# Udkommenteret launch fil
+# Data Indsamling
+## Terminal 1
+### Udkommenteret launch fil
 ```bash
 ros2 launch launch/launch.py
 ```
-### Terminal 2 - Styr gripper
+## Terminal 2 - Styr gripper
 ```bash
 ros2 run robot_integration gripper_teleop
 ```
 
-### Terminal 3 - data indsamling
-# Ros bag
+## Terminal 3 - data indsamling
+### Ros bag
 ```bash
 ros2 bag record -o episodes/shirt_001_arm_r --topics /camera/camera/color/image_raw /joint_states /gripper_state /camera/camera/depth/image_rect_raw
 ```
 
+# Dataprocessereing
+```bash
+python3 
+```
+## Beskær optagelser
+Kør fra repo-roden. Finder alle `.mcap`-filer i `episodes/` og gemmer de beskårne filer i `~/episodes_cropped` med samme mappestruktur.
+```bash
+python3 datamanagement/crop_mcap.py episodes ~/episodes_cropped
+```
