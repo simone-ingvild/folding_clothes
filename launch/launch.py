@@ -56,27 +56,27 @@ def generate_launch_description():
         #     name='sim'
         # ),
         
-        # Node(
-        #     package='robot_integration',
-        #     executable='moveit_controller',
-        #     name='sim'
-        #),
+        Node(
+            package='robot_integration',
+            executable='moveit_controller',
+            name='sim'
+        ),
         Node(
             package= 'onrobot_2fg7',
             executable= 'grip',
             arguments=['--ros-args', '-p', 'ip:=192.168.1.101']
         ),
 
-        Node (
-            package= 'robot_integration',
-            executable= 'robot_teleop',
-            name='spacemouse_teleop_node',
-            output='screen',
-            parameters=[{
-                'linear_scale': 0.15,
-                'angular_scale': 0.3,
-                'dead_zone': 0.08,
-                'publish_rate': 50.0
-            }]
-        )
+        # Node (
+        #     package= 'robot_integration',
+        #     executable= 'robot_teleop',
+        #     name='spacemouse_teleop_node',
+        #     output='screen',
+        #     parameters=[{
+        #         'linear_scale': 0.15,
+        #         'angular_scale': 0.3,
+        #         'dead_zone': 0.08,
+        #         'publish_rate': 50.0
+        #     }]
+        #)
     ])

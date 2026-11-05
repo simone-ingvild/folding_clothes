@@ -4,7 +4,7 @@
 """teleop_3dmouse.py - ROS2 node for SpaceMouse teleoperation."""
 import rclpy
 from rclpy.node import Node
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import TwistStamped
 import pyspacemouse
 import numpy as np
 
@@ -24,7 +24,7 @@ class SpaceMouseTeleop(Node):
         rate = self.get_parameter('publish_rate').value
 
         # Publisher
-        self.pub = self.create_publisher(Twist, 'spacemouse/twist', 10)
+        self.pub = self.create_publisher(TwistStamped, 'spacemouse/twist', 10)
         self.timer = self.create_timer(1.0 / rate, self.timer_callback)
 
         # Open devices
@@ -45,7 +45,7 @@ class SpaceMouseTeleop(Node):
     def timer_callback(self):
         state = self.device.read()
 
-        msg = Twist()
+        msg = TwistStamped()
         # SpaceMouse axes -> robot EEF frame
         # NOTE: axis mapping depends on your robot's base frame convention.
         # These defaults work for OpenArm 1 and ViperX with Z-up, X-forward.
