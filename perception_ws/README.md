@@ -75,7 +75,18 @@ ros2 run onrobot_2fg7 grip --ros-args -p ip:=192.168.1.101
 ```bash
 ros2 launch launch/launch.py
 ```
-## Terminal 2 - Styr gripper
+## Terminal 2 - Styr robot og griber med SpaceMouse
+Launch-filen starter `robot_teleop_ros` (slå fra med `teleop:=false`). Den kører gennem UR-driverens `twist_controller`, så driveren, `/joint_states` og `/gripper_state` virker samtidig. Venstre knap lukker griberen, højre åbner.
+
+Kør den selv, hvis launch-filen er startet med `teleop:=false`:
+```bash
+ros2 run robot_integration robot_teleop_ros --ros-args -p max_lin:=0.03
+```
+Ved Ctrl+C stopper den robotten og giver kontrollen tilbage til `joint_trajectory_controller`. `twist_controller` har ingen timeout, så hvis noden bliver dræbt hårdt, kører robotten videre med sidste hastighed: hav hånden ved nødstoppet.
+
+Akser der går den forkerte vej rettes med parametrene `trans_signs` / `rot_signs` (fx `-p trans_signs:="[-1.0, 1.0, 1.0]"`), og `trans_map` / `rot_map` bytter akser. `frame:=tool` styrer i værktøjets frame.
+
+Uden SpaceMouse (kun griber, tastatur):
 ```bash
 ros2 run robot_integration gripper_teleop
 ```

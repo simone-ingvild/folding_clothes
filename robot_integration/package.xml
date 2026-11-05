@@ -23,6 +23,9 @@
 
   <!-- OnRobot 2FG7 -->
   <depend>onrobot_2fg7_interfaces</depend>
+  <depend>std_msgs</depend>
+  <depend>tf2_ros</depend>
+  <depend>controller_manager_msgs</depend>
 
   <export>
     <build_type>ament_python</build_type>
