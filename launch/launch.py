@@ -14,13 +14,13 @@ from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, Text
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('teleop', default_value='true'),
-        # IncludeLaunchDescription(
-        #     PythonLaunchDescriptionSource([
-        #         PathJoinSubstitution([
-        #             FindPackageShare('realsense2_camera'),
-        #             'launch/rs_launch.py'
-        #         ])
-        #     ])),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([
+                PathJoinSubstitution([
+                    FindPackageShare('realsense2_camera'),
+                    'launch/rs_launch.py'
+                ])
+            ])),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([
                 PathJoinSubstitution([
@@ -34,7 +34,7 @@ def generate_launch_description():
                 'reverse_ip': '192.168.1.100',
                 'launch_rviz': 'false',
                 }.items() 
-        # ),
+        ),
         # IncludeLaunchDescription(
         #     PythonLaunchDescriptionSource([
         #         PathJoinSubstitution([
@@ -78,8 +78,8 @@ def generate_launch_description():
             output='screen',
             condition=IfCondition(LaunchConfiguration('teleop')),
             parameters=[{
-                'max_lin': 0.05,
-                'max_ang': 0.25,
+                'max_lin': 0.1,
+                'max_ang': 0.4,
                 'frame': 'base',
             }],
         ),
