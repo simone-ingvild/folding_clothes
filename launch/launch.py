@@ -4,14 +4,16 @@
 from launch import LaunchDescription
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
-from launch.actions import IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import PathJoinSubstitution, TextSubstitution
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, TextSubstitution
 
 
 
 def generate_launch_description():
     return LaunchDescription([
+        DeclareLaunchArgument('teleop', default_value='true'),
         # IncludeLaunchDescription(
         #     PythonLaunchDescriptionSource([
         #         PathJoinSubstitution([
@@ -67,16 +69,18 @@ def generate_launch_description():
             arguments=['--ros-args', '-p', 'ip:=192.168.1.101']
         ),
 
-        # Node (
-        #     package= 'robot_integration',
-        #     executable= 'robot_teleop_node',
-        #     name='spacemouse_teleop_node',
-        #     output='screen',
-        #     parameters=[{
-        #         'linear_scale': 0.15,
-        #         'angular_scale': 0.3,
-        #         'dead_zone': 0.08,
-        #         'publish_rate': 50.0
-        #     }]
-        # )
+        # SpaceMouse teleop via the driver's twist_controller.
+        # Disable with: ros2 launch launch/launch.py teleop:=false
+        Node(
+            package='robot_integration',
+            executable='robot_teleop_ros',
+            name='robot_teleop_ros',
+            output='screen',
+            condition=IfCondition(LaunchConfiguration('teleop')),
+            parameters=[{
+                'max_lin': 0.05,
+                'max_ang': 0.25,
+                'frame': 'base',
+            }],
+        ),
     ])

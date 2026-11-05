@@ -32,6 +32,7 @@ setup(
             'grasp_point_pipeline = robot_integration.camera.grasp_point_pipeline:main',
             'teleop_3dmouse = robot_integration.robot.teleop_3dmouse:main',
             'robot_teleop_node = robot_integration.robot.robot_teleop:main',
+            'robot_teleop_ros = robot_integration.robot.robot_teleop_ros:main',
         ],
     },
     
