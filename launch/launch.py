@@ -12,13 +12,13 @@ from launch.substitutions import PathJoinSubstitution, TextSubstitution
 
 def generate_launch_description():
     return LaunchDescription([
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource([
-                PathJoinSubstitution([
-                    FindPackageShare('realsense2_camera'),
-                    'launch/rs_launch.py'
-                ])
-            ])),
+        # IncludeLaunchDescription(
+        #     PythonLaunchDescriptionSource([
+        #         PathJoinSubstitution([
+        #             FindPackageShare('realsense2_camera'),
+        #             'launch/rs_launch.py'
+        #         ])
+        #     ])),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([
                 PathJoinSubstitution([
@@ -33,18 +33,18 @@ def generate_launch_description():
                 'launch_rviz': 'false',
                 }.items() 
         ),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource([
-                PathJoinSubstitution([
-                    FindPackageShare('ur_moveit_config'),
-                    'launch/ur_moveit.launch.py'
-                ])
-            ]),
-            launch_arguments={
-                'ur_type': 'ur5e',
-                'launch_rviz': 'false',
-                }.items()   
-        ),
+        # IncludeLaunchDescription(
+        #     PythonLaunchDescriptionSource([
+        #         PathJoinSubstitution([
+        #             FindPackageShare('ur_moveit_config'),
+        #             'launch/ur_moveit.launch.py'
+        #         ])
+        #     ]),
+        #     launch_arguments={
+        #         'ur_type': 'ur5e',
+        #         'launch_rviz': 'false',
+        #         }.items()   
+        #),
         # Node(
         #     package='vla_publisher',
         #     executable='manual_prompter',
@@ -56,11 +56,11 @@ def generate_launch_description():
         #     name='sim'
         # ),
         
-        Node(
-            package='robot_integration',
-            executable='moveit_controller',
-            name='sim'
-        ),
+        # Node(
+        #     package='robot_integration',
+        #     executable='moveit_controller',
+        #     name='sim'
+        # ),
         Node(
             package= 'onrobot_2fg7',
             executable= 'grip',
@@ -69,7 +69,7 @@ def generate_launch_description():
 
         # Node (
         #     package= 'robot_integration',
-        #     executable= 'robot_teleop',
+        #     executable= 'robot_teleop_node',
         #     name='spacemouse_teleop_node',
         #     output='screen',
         #     parameters=[{
@@ -78,5 +78,5 @@ def generate_launch_description():
         #         'dead_zone': 0.08,
         #         'publish_rate': 50.0
         #     }]
-        #)
+        # )
     ])

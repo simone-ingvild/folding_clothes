@@ -167,8 +167,8 @@ class SpaceMouseReader:
             motion = np.array(
                 [
                     # Translation
-                    self._dz(state.y),       # TCP X
-                    -self._dz(state.x),      # TCP Y
+                    self._dz(state.x),       # TCP X
+                    -self._dz(state.y),      # TCP Y
                     self._dz(state.z),       # TCP Z
 
                     # Rotation

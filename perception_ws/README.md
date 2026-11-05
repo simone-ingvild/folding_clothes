@@ -79,6 +79,11 @@ ros2 launch launch/launch.py
 ```bash
 ros2 run robot_integration gripper_teleop
 ```
+### Terminal 3 - Styr robot
+```bash
+ros2 run robot_integration robot_teleop_node --ros-args -p robot_ip:=192.168.1.101   -p max_translation_speed:=0.02 -p max_rotation_speed:=0.15   -p max_displacement:=0.10 -p max_rotation_offset:=0.4
+
+```
 
 ## Terminal 3 - data indsamling
 ### Ros bag
