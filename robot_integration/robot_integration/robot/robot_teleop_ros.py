@@ -26,6 +26,7 @@ Run (driver must be running, External Control program playing):
 from __future__ import annotations
 
 import math
+import signal
 
 import numpy as np
 import pyspacemouse
@@ -90,8 +91,10 @@ class RobotTeleopRos(Node):
             parameters=[
                 ("max_lin", 0.05),        # m/s
                 ("max_ang", 0.25),        # rad/s
-                ("rate", 125.0),          # Hz
+                ("rate", 250.0),          # Hz
                 ("smooth", 0.12),         # low-pass time constant in s, 0 = off
+                ("max_lin_acc", 0.5),     # m/s^2, the driver itself uses 40
+                ("max_ang_acc", 1.0),     # rad/s^2
                 ("deadband", 0.08),
                 ("frame", "base"),        # "base" or "tool"
                 ("z_min", -10.0),         # stop moving down below this base z (m)
@@ -134,6 +137,9 @@ class RobotTeleopRos(Node):
         smooth = float(p("smooth"))
         self.alpha = 1.0 if smooth <= 0 else dt / (smooth + dt)
         self.smoothed = np.zeros(6)
+        self.smoothed2 = np.zeros(6)
+        self.command = np.zeros(6)
+        self.max_step = np.repeat([float(p("max_lin_acc")), float(p("max_ang_acc"))], 3) * dt
 
         self.twist_pub = self.create_publisher(TwistStamped, p("twist_topic"), 10)
         # Commanded gripper width (mm) for the rosbag, same as gripper_teleop.
@@ -261,9 +267,11 @@ class RobotTeleopRos(Node):
         velocity = np.zeros(6) if state is None else self._mouse_velocity(state)
 
         # Smooth in the mouse's own frame, before any frame rotation.
+        # Two low-pass stages, so the acceleration is continuous too.
         self.smoothed += self.alpha * (velocity - self.smoothed)
-        self.smoothed[np.abs(self.smoothed) < 1e-4] = 0.0
-        velocity = self.smoothed.copy()
+        self.smoothed2 += self.alpha * (self.smoothed - self.smoothed2)
+        self.smoothed2[np.abs(self.smoothed2) < 1e-4] = 0.0
+        velocity = self.smoothed2.copy()
 
         need_tf = self.frame == "tool" or self.z_min > -10.0
         tf = self._tool_transform() if need_tf and np.any(velocity) else None
@@ -282,7 +290,9 @@ class RobotTeleopRos(Node):
             if tf.transform.translation.z <= self.z_min and velocity[2] < 0:
                 velocity[2] = 0.0
 
-        self._publish_twist(velocity)
+        # The driver runs speedl with 40 m/s^2, so limit the acceleration here.
+        self.command += np.clip(velocity - self.command, -self.max_step, self.max_step)
+        self._publish_twist(self.command)
 
         if state is not None:
             self._handle_buttons(list(getattr(state, "buttons", []) or []) + [0, 0])
@@ -333,6 +343,9 @@ def main(args=None) -> None:
     # Keep the context alive on Ctrl+C so stop() can still zero the velocity
     # and switch controllers back (twist_controller has no timeout).
     rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)
+    # Set explicitly: SIGINT can be inherited as ignored, and launch escalates to SIGTERM.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     node: RobotTeleopRos | None = None
     try:
         node = RobotTeleopRos()
@@ -340,6 +353,9 @@ def main(args=None) -> None:
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
+        # ros2 run forwards Ctrl+C, so a second SIGINT must not interrupt stop().
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
         if node is not None:
             if rclpy.ok():
                 node.stop()
