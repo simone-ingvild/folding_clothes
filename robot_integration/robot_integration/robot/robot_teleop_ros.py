@@ -91,8 +91,8 @@ class RobotTeleopRos(Node):
             parameters=[
                 ("max_lin", 0.05),        # m/s
                 ("max_ang", 0.25),        # rad/s
-                ("rate", 250.0),          # Hz
-                ("smooth", 0.12),         # low-pass time constant in s, 0 = off
+                ("rate", 500.0),          # Hz
+                ("smooth", 0.08),         # low-pass time constant in s, 0 = off
                 ("max_lin_acc", 0.5),     # m/s^2, the driver itself uses 40
                 ("max_ang_acc", 1.0),     # rad/s^2
                 ("deadband", 0.08),
