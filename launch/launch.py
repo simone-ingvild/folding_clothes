@@ -12,13 +12,13 @@ from launch.substitutions import PathJoinSubstitution, TextSubstitution
 
 def generate_launch_description():
     return LaunchDescription([
-        # IncludeLaunchDescription(
-        #     PythonLaunchDescriptionSource([
-        #         PathJoinSubstitution([
-        #             FindPackageShare('realsense2_camera'),
-        #             'launch/rs_launch.py'
-        #         ])
-        #     ])),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([
+                PathJoinSubstitution([
+                    FindPackageShare('realsense2_camera'),
+                    'launch/rs_launch.py'
+                ])
+            ])),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([
                 PathJoinSubstitution([
@@ -32,7 +32,7 @@ def generate_launch_description():
                 'reverse_ip': '192.168.1.100',
                 'launch_rviz': 'false',
                 }.items() 
-        ),
+        # ),
         # IncludeLaunchDescription(
         #     PythonLaunchDescriptionSource([
         #         PathJoinSubstitution([
