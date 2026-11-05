@@ -2,39 +2,65 @@
 
 from __future__ import annotations
 
+import math
 import threading
 
 import numpy as np
+import pyspacemouse
 import rclpy
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
-from scipy.spatial.transform import Rotation
 from onrobot_2fg7_interfaces.srv import Grip
 
+TRANS_MAP = [("x", +1), ("y", +1), ("z", +1)]            # -> robot vx, vy, vz
+ROT_MAP = [("roll", +1), ("pitch", +1), ("yaw", +1)]     # -> robot wx, wy, wz
+
 from .gripper_controller import GripperController
-from .space_mouse_reader import SpaceMouseReader as SpaceMouseTeleop
+
+from scipy.spatial.transform import Rotation
+
+IK_LOOKAHEAD = 0.2  # sekunder frem man tjekker
 
 
-
-def clamp_pose(
-    pose: np.ndarray,
-    origin: np.ndarray,
-    max_displacement: float,
-    max_rotation_offset: float,
-) -> np.ndarray:
-    pose[:3] = np.clip(
-        pose[:3], origin[:3] - max_displacement, origin[:3] + max_displacement
-    )
-    relative = Rotation.from_rotvec(pose[3:]) * Rotation.from_rotvec(origin[3:]).inv()
-    rotvec = relative.as_rotvec()
-    angle = np.linalg.norm(rotvec)
-    if angle > max_rotation_offset:
-        relative = Rotation.from_rotvec(rotvec * max_rotation_offset / angle)
-        pose[3:] = (relative * Rotation.from_rotvec(origin[3:])).as_rotvec()
+def predict_pose(tcp_pose, velocity, t):
+    pose = np.asarray(tcp_pose, dtype=float).copy()
+    pose[:3] += velocity[:3] * t
+    pose[3:] = (Rotation.from_rotvec(velocity[3:] * t)
+                * Rotation.from_rotvec(pose[3:])).as_rotvec()
     return pose
 
 
+def apply_deadband(value, deadband):
+    if abs(value) <= deadband:
+        return 0.0
+    return math.copysign((abs(value) - deadband) / (1.0 - deadband), value)
+
+
+def mouse_to_velocity(state, max_lin, max_ang, deadband):
+    lin = [sign * apply_deadband(getattr(state, axis), deadband) * max_lin
+           for axis, sign in TRANS_MAP]
+    ang = [sign * apply_deadband(getattr(state, axis), deadband) * max_ang
+           for axis, sign in ROT_MAP]
+    return np.array(lin + ang)
+
+
+def rotvec_to_matrix(rv):
+    rv = np.asarray(rv, dtype=float)
+    theta = np.linalg.norm(rv)
+    if theta < 1e-12:
+        return np.eye(3)
+    k = rv / theta
+    K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+    return np.eye(3) + math.sin(theta) * K + (1 - math.cos(theta)) * (K @ K)
+
+
+def tool_to_base(velocity, tcp_pose):
+    R = rotvec_to_matrix(tcp_pose[3:6])
+    return np.concatenate([R @ velocity[:3], R @ velocity[3:]])
+
+
 class robot_teleop_node(Node):
+
     def __init__(self) -> None:
         super().__init__("cartesian_teleop")
 
@@ -42,45 +68,39 @@ class robot_teleop_node(Node):
         self.declare_parameters(
             namespace="",
             parameters=[
-                ("robot_ip", ""),
-                ("gripper_port", "/dev/ttyUSB0"),
-                ("gripper", "2F"),
-                ("frequency", 50.0),
-                ("max_translation_speed", 0.05),
-                ("max_rotation_speed", 0.30),
-                ("max_displacement", 0.20),
-                ("max_rotation_offset", 0.80),
-                ("deadzone", 0.08),
-                ("stale_timeout", 0.15),
+                 ("robot_ip", ""),
+                 ("frequency", 125.0),
+                 ("max_lin", 0.05),
+                 ("max_ang", 0.25),
+                 ("accel", 0.5),
+                 ("frame", "base"),        # "base" eller "tool"
+                 ("smooth", 0.12),         # 0 = intet filter
+                 ("deadband", 0.08),
+                 ("z_min", -1.0),          # negativ = slået fra
+                 ("no_rotation", False),
                 ("tcp_offset_z", 0.0),
                 ("gripper_speed", 255),
                 ("gripper_force", 150),
-                ("servo_velocity", 0.5),
-                ("servo_acceleration", 0.5),
-                ("lookahead", 0.1),
-                ("gain", 300.0),
             ],
         )
         p = lambda name: self.get_parameter(name).value  # noqa: E731
         self.robot_ip: str = p("robot_ip")
-        self.frequency: float = float(p("frequency"))
-        self.max_translation_speed = float(p("max_translation_speed"))
-        self.max_rotation_speed = float(p("max_rotation_speed"))
-        self.max_displacement = float(p("max_displacement"))
-        self.max_rotation_offset = float(p("max_rotation_offset"))
+        self.frequency = float(p("frequency"))
+        self.max_lin = float(p("max_lin"))
+        self.max_ang = float(p("max_ang"))
+        self.accel = float(p("accel"))
+        self.frame: str = p("frame")
+        self.smooth = float(p("smooth"))
+        self.deadband = float(p("deadband"))
+        self.z_min = float(p("z_min"))
+        self.no_rotation = bool(p("no_rotation"))
         self.tcp_offset_z = float(p("tcp_offset_z"))
-        self.servo_velocity = float(p("servo_velocity"))
-        self.servo_acceleration = float(p("servo_acceleration"))
-        self.lookahead = float(p("lookahead"))
-        self.gain = float(p("gain"))
-
         if not self.robot_ip:
             raise ValueError("Parameter 'robot_ip' skal sættes (-p robot_ip:=192.168.x.x)")
         if self.frequency <= 0:
             raise ValueError("Parameter 'frequency' skal være positiv")
-        if p("gripper") not in ("2F", "3F"):
-            raise ValueError("Parameter 'gripper' skal være '2F' eller '3F'")
-
+        if self.frame not in ("base", "tool"):
+            raise ValueError("Parameter 'frame' skal være 'base' eller 'tool'")
         try:
             import rtde_control
             import rtde_receive
@@ -90,7 +110,7 @@ class robot_teleop_node(Node):
         self.rtde_c = rtde_control.RTDEControlInterface(self.robot_ip)
         self.rtde_r = rtde_receive.RTDEReceiveInterface(self.robot_ip)
         self.gripper = GripperController(self)
-        self.mouse = SpaceMouseTeleop(float(p("deadzone")), float(p("stale_timeout")))
+        self.device = None
 
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._control_loop, daemon=True)
@@ -102,7 +122,12 @@ class robot_teleop_node(Node):
     def start(self) -> None:
         if self.tcp_offset_z:
             self.rtde_c.setTcp([0, 0, self.tcp_offset_z, 0, 0, 0])
-        self.mouse.open()
+        kwargs = {}
+        if hasattr(pyspacemouse, "AxisConvention"):
+            kwargs["axis_convention"] = pyspacemouse.AxisConvention.HID_Z_UP
+        self.device = pyspacemouse.open(**kwargs)
+        if not self.device:
+            raise RuntimeError("Kunne ikke åbne SpaceMouse")
         self._thread.start()
         self.get_logger().info(
             "Klar. Bevæg SpaceMouse; knap 0 åbner, knap 1 lukker. Ctrl+C for at stoppe."
@@ -116,68 +141,57 @@ class robot_teleop_node(Node):
         self.get_logger().info(f"Gripper → {width_mm:.1f} mm")
 
     def _control_loop(self) -> None:
-        target = np.asarray(self.rtde_r.getActualTCPPose(), dtype=float)
-        origin = target.copy()
-        period = 1.0 / self.frequency
+        dt = 1.0 / self.frequency
+        alpha = 1.0 if self.smooth <= 0 else dt / (self.smooth + dt)
+        smoothed = np.zeros(6)
         prev_buttons = [False, False]
 
         try:
             while not self._stop.is_set() and rclpy.ok():
                 started = self.rtde_c.initPeriod()
 
-                motion, buttons = self.mouse.poll()
-                self.get_logger().info(f"motion={np.round(motion, 2)}", throttle_duration_sec=1.0)
-                candidate = target.copy()
-                tcp_rotation = Rotation.from_rotvec(target[3:])
+                state = self.device.read()
+                velocity = mouse_to_velocity(state, self.max_lin, self.max_ang, self.deadband)
+                if self.no_rotation:
+                    velocity[3:] = 0.0
 
-                delta_position = tcp_rotation.apply(
-                    motion[:3] * self.max_translation_speed * period
-                )
+                smoothed += alpha * (velocity - smoothed)
+                smoothed[np.abs(smoothed) < 1e-4] = 0.0
+                velocity = smoothed.copy()
 
-                candidate[:3] += delta_position
+                tcp_pose = self.rtde_r.getActualTCPPose()
+                if self.frame == "tool":
+                    velocity = tool_to_base(velocity, tcp_pose)
+                if self.z_min >= 0 and tcp_pose[2] <= self.z_min and velocity[2] < 0:
+                    velocity[2] = 0.0
 
-                delta_rotation = Rotation.from_rotvec(
-                motion[3:] * self.max_rotation_speed * period
-                )
-
-                candidate[3:] = (
-                    tcp_rotation * delta_rotation
-                ).as_rotvec()
-                
-                proposed = clamp_pose(
-                    candidate.copy(),
-                    origin,
-                    self.max_displacement,
-                    self.max_rotation_offset,
-                )
-
-                if np.any(motion):
+                if np.any(velocity):
                     q_now = self.rtde_r.getActualQ()
-
-                    if self.rtde_c.getInverseKinematicsHasSolution(
-                        proposed.tolist(), q_now
-                    ):
-                        target = proposed
-                    else:
-                        self.get_logger().info(
-                            "Ingen IK-løsning for ønsket pose – holder position.",
+                    future = predict_pose(tcp_pose, velocity, IK_LOOKAHEAD)
+                    ok_now = self.rtde_c.getInverseKinematicsHasSolution(
+                        list(tcp_pose), q_now, 1e-3, 1e-3
+                    )
+                    ok_future = self.rtde_c.getInverseKinematicsHasSolution(
+                        future.tolist(), q_now, 1e-3, 1e-3
+                    )
+                    if not ok_future:
+                        velocity[:] = 0.0
+                        smoothed[:] = 0.0
+                        self.get_logger().warn(
+                            f"IK-stop (nu ok={ok_now}, fremtid ok={ok_future})",
                             throttle_duration_sec=1.0,
-        )
-                # Kun ved tryk (rising edge) – ellers sendes kommandoen 50 gange/sek
+                        )
+
+                self.rtde_c.speedL(velocity.tolist(), self.accel, dt)
+
+                # --- gripper: UÆNDRET ---
+                buttons = list(state.buttons) + [False, False]
                 if buttons[0] and not prev_buttons[0]:
                     self.grip_async(GripperController.OPEN_WIDTH_MM)
                 if buttons[1] and not prev_buttons[1]:
                     self.grip_async(GripperController.CLOSE_WIDTH_FULL_MM)
                 prev_buttons = [bool(buttons[0]), bool(buttons[1])]
 
-                self.rtde_c.servoL(
-                    target.tolist(),
-                    self.servo_velocity,
-                    self.servo_acceleration,
-                    period,
-                    self.lookahead,
-                    self.gain,
-                )
                 self.rtde_c.waitPeriod(started)
         except Exception as exc:  # noqa: BLE001
             self.get_logger().error(f"Kontrol-loop stoppede: {exc}")
@@ -190,10 +204,13 @@ class robot_teleop_node(Node):
         if self._thread.is_alive():
             self._thread.join(timeout=2.0)
         try:
-            self.rtde_c.servoStop()
+            self.rtde_c.speedStop()
             self.rtde_c.stopScript()
         finally:
-            self.mouse.close()
+            try:
+                self.device.__exit__(None, None, None)
+            except Exception:
+                pass
             self.rtde_c.disconnect()
             self.rtde_r.disconnect()
 

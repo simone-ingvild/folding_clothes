@@ -99,9 +99,9 @@ def parse_args():
     p = argparse.ArgumentParser(description="Drive a UR robot with a SpaceMouse via ur_rtde.")
     p.add_argument("--ip", default="192.168.1.101",
                    help="robot IP (default: %(default)s)")
-    p.add_argument("--max-lin", type=float, default=0.05,
+    p.add_argument("--max-lin", type=float, default=0.1,
                    help="max linear speed in m/s (default: %(default)s)")
-    p.add_argument("--max-ang", type=float, default=0.25,
+    p.add_argument("--max-ang", type=float, default=0.4,
                    help="max angular speed in rad/s (default: %(default)s)")
     p.add_argument("--accel", type=float, default=0.5,
                    help="speedL acceleration (default: %(default)s)")
