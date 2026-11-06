@@ -112,3 +112,7 @@ Kør fra repo-roden. Finder alle `.mcap`-filer i `episodes/` og gemmer de beskå
 cd folding_clothes
 python3 datamanagement/crop_mcap.py episodes /media/toshiba/episodes_cropped
 ```
+
+## Train dataset
+
+python3 WRND/dataset_train.py
