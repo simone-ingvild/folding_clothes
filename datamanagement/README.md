@@ -47,7 +47,10 @@ Settings are hardcoded in the `sys.argv` list in `dataset_train.py`:
 
 - `DATASET_REPO_ID` must match the `--repo-id` used during conversion.
 - `DATASET_ROOT` points to `dataset/lerobot_dataset`.
-- `--batch_size`, `--steps` and `--output_dir` control the run. Checkpoints are written to `outputs/train/smolvla_folding_shirts/`.
+- `--batch_size`, `--steps` and `--output_dir` control the run. Checkpoints are saved every 1,000 steps.
+- Training metrics are appended to `training_metrics.csv` in the output directory at each training log interval.
+- The three checkpoints with the lowest logged training loss are retained, along with `checkpoints/last` for resuming the most recent step.
+- Early stopping ends training after 10 consecutive log intervals (2,000 steps) without a lower average training loss. The best loss and patience state are restored from the CSV when resuming.
 
 Training on CPU works, but is very slow (about 16 s per step at batch size 2). Use a machine with a CUDA GPU for real runs.
 

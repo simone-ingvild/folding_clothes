@@ -2,11 +2,18 @@
 
 
 # code from https://huggingface.co/docs/lerobot/main/en/il_robots
-import sys
 import argparse
-import draccus.wrappers.suppressing_argparse
+import builtins
+import csv
+import json
+import math
 import random
+import shutil
+import sys
+import logging
 from pathlib import Path
+
+import draccus.wrappers.suppressing_argparse
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
 from lerobot.datasets.video_utils import FrameTimestampError
 _orig_getitem = LeRobotDataset.__getitem__
@@ -70,13 +77,161 @@ sys.argv = [
     "--batch_size=64",
     "--steps=20000",
     "--output_dir=WRNF/lerobot_dataset_mouse_output",
+    "--log_freq=200",
+    "--save_freq=1000",
     "--dataset.video_backend=pyav",
     "--policy.push_to_hub=false",
     "--dataset.image_transforms.enable=true",
 ]
 # ────────────────────────────────────────────────────────────────
 
-from lerobot.scripts.lerobot_train import train
+import lerobot.scripts.lerobot_train as lerobot_train
+
+_METRICS_CSV = Path(
+    next(arg.partition("=")[2] for arg in sys.argv if arg.startswith("--output_dir="))
+) / "training_metrics.csv"
+_EARLY_STOPPING_PATIENCE = 10
+_LATEST_METRICS = None
+_BEST_LOSS = math.inf
+_STALE_LOG_INTERVALS = 0
+_SHOULD_STOP = False
+
+_original_metrics_str = lerobot_train.MetricsTracker.__str__
+_original_save_checkpoint = lerobot_train.save_checkpoint
+_original_update_last_checkpoint = lerobot_train.update_last_checkpoint
+_original_range = builtins.range
+
+
+def _restore_early_stopping_state():
+    global _BEST_LOSS, _STALE_LOG_INTERVALS
+
+    if not _METRICS_CSV.exists():
+        return
+
+    with _METRICS_CSV.open(newline="", encoding="utf-8") as csv_file:
+        for row in csv.DictReader(csv_file):
+            try:
+                loss = float(row["loss"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not math.isfinite(loss):
+                continue
+            if loss < _BEST_LOSS:
+                _BEST_LOSS = loss
+                _STALE_LOG_INTERVALS = 0
+            else:
+                _STALE_LOG_INTERVALS += 1
+
+
+def _training_range(*args):
+    steps = _original_range(*args)
+    if len(args) != 2:
+        return steps
+
+    def until_early_stopping():
+        for step in steps:
+            if _SHOULD_STOP:
+                break
+            yield step
+
+    return until_early_stopping()
+
+
+def _record_training_metrics(tracker):
+    global _LATEST_METRICS
+    global _BEST_LOSS, _STALE_LOG_INTERVALS, _SHOULD_STOP
+
+    log_line = _original_metrics_str(tracker)
+    metrics = tracker.to_dict()
+    _LATEST_METRICS = metrics
+
+    row = dict(metrics)
+    for token in log_line.split():
+        key, separator, value = token.partition(":")
+        if separator and key not in row:
+            row[key] = value
+
+    _METRICS_CSV.parent.mkdir(parents=True, exist_ok=True)
+    write_header = not _METRICS_CSV.exists() or _METRICS_CSV.stat().st_size == 0
+    with _METRICS_CSV.open("a", newline="", encoding="utf-8") as csv_file:
+        writer = csv.DictWriter(csv_file, fieldnames=row.keys())
+        if write_header:
+            writer.writeheader()
+        writer.writerow(row)
+        csv_file.flush()
+
+    loss = float(metrics["loss"])
+    if loss < _BEST_LOSS:
+        _BEST_LOSS = loss
+        _STALE_LOG_INTERVALS = 0
+    else:
+        _STALE_LOG_INTERVALS += 1
+        if _STALE_LOG_INTERVALS >= _EARLY_STOPPING_PATIENCE:
+            _SHOULD_STOP = True
+            logging.warning(
+                "Early stopping at step %s: loss did not improve for %s log intervals "
+                "(best loss: %.6f).",
+                metrics["steps"],
+                _EARLY_STOPPING_PATIENCE,
+                _BEST_LOSS,
+            )
+
+    return log_line
+
+
+def _save_checkpoint_with_metrics(*args, **kwargs):
+    _original_save_checkpoint(*args, **kwargs)
+
+    checkpoint_dir = kwargs.get("checkpoint_dir", args[0] if args else None)
+    step = kwargs.get("step", args[1] if len(args) > 1 else None)
+    if checkpoint_dir is None or step is None:
+        raise RuntimeError("Unable to identify the saved checkpoint directory and step.")
+    if _LATEST_METRICS is None or _LATEST_METRICS["steps"] != step:
+        raise RuntimeError(
+            f"No logged training loss is available for checkpoint step {step}. "
+            "Keep save_freq aligned with log_freq."
+        )
+
+    loss = float(_LATEST_METRICS["loss"])
+    if not math.isfinite(loss):
+        raise RuntimeError(f"Cannot rank checkpoint at step {step}: loss is not finite.")
+    metadata_path = Path(checkpoint_dir) / "checkpoint_metrics.json"
+    metadata_path.write_text(
+        json.dumps({"step": step, "loss": loss}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _update_last_checkpoint_and_prune(checkpoint_dir):
+    last_checkpoint = _original_update_last_checkpoint(checkpoint_dir)
+    checkpoint_dir = Path(checkpoint_dir)
+    checkpoints_dir = checkpoint_dir.parent
+    ranked_checkpoints = []
+
+    for candidate in checkpoints_dir.iterdir():
+        if candidate.is_symlink() or not candidate.is_dir():
+            continue
+        metadata_path = candidate / "checkpoint_metrics.json"
+        if not metadata_path.exists():
+            continue
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        ranked_checkpoints.append((float(metadata["loss"]), int(metadata["step"]), candidate))
+
+    ranked_checkpoints.sort(key=lambda item: (item[0], -item[1]))
+    keep = {candidate for _, _, candidate in ranked_checkpoints[:3]}
+    keep.add(checkpoint_dir)
+    for _, _, candidate in ranked_checkpoints:
+        if candidate not in keep:
+            shutil.rmtree(candidate)
+
+    return last_checkpoint
+
+
+lerobot_train.MetricsTracker.__str__ = _record_training_metrics
+lerobot_train.save_checkpoint = _save_checkpoint_with_metrics
+lerobot_train.update_last_checkpoint = _update_last_checkpoint_and_prune
+lerobot_train.range = _training_range
+_restore_early_stopping_state()
 
 if __name__ == "__main__":
-    train()
+    lerobot_train.train()
