@@ -51,6 +51,7 @@ mlruns/
 dataset/
 lerobot_dataset/
 lerobot_dataset_aug/
+lerobot_dataset_mouse/
 tshirt_dataset/
 empty_surface_reference/
 depth_analysis/

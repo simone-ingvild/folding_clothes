@@ -10,7 +10,7 @@ Forbedret version af dataset_from_mcap_faster.py med:
 ### example of running this script:
 # python3 folding_clothes/datamanagement/mcap_to_lerobot.py \
 #     --input ~/folding_clothes/episodes_cropped \
-#     --output ~/folding_clothes/lerobot_dataset_aug \
+#     --output ~/folding_clothes/lerobot_dataset_mouse \
 #     --repo-id favn/folding_shirts \
 #     --fps 12 \
 #     --robot-type ur5 \

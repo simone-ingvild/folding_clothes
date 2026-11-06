@@ -29,7 +29,7 @@ except ImportError:  # lerobot 0.4.x
 ImageTransforms, ImageTransformConfig = lerobot_transforms.ImageTransforms, lerobot_transforms.ImageTransformConfig
 
 # Newer lerobot has its own GaussianNoise (random std, 0-255 scale); otherwise torchvision's (fixed sigma, 0-1 scale)
-NOISE_KWARGS = {"std": (5.0, 25.0)} if hasattr(lerobot_transforms, "GaussianNoise") else {"sigma": 0.05}
+NOISE_KWARGS = {"std": (5.0, 25.0)} 
 
 EXTRA_TRANSFORMS = {
     # Replace a random rectangle with noise
@@ -66,10 +66,10 @@ sys.argv = [
     "train.py",
     "--policy.path=lerobot/smolvla_base",
     "--dataset.repo_id=favn/folding_shirts",
-    "--dataset.root=/home/charlotte/folding_clothes/lerobot_dataset",
+    "--dataset.root=WRNF/lerobot_dataset_mouse",
     "--batch_size=64",
     "--steps=20000",
-    "--output_dir=/home/charlotte/folding_clothes/lerobot_dataset_train_output",
+    "--output_dir=WRNF/lerobot_dataset_mouse_output",
     "--dataset.video_backend=pyav",
     "--policy.push_to_hub=false",
     "--dataset.image_transforms.enable=true",
