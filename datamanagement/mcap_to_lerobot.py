@@ -159,6 +159,14 @@ def first_depth_shape(path, typestore):
         return (int(msg.height), int(msg.width), 3)
     raise ValueError(f"{path.name}: ingen depth-billeder fundet.")
 
+def wrap_wrist_3(wrist_3):
+    """Flytter wrist_3 ind inden for ±360° (værdierne er i radianer)."""
+    while wrist_3 > 2 * np.pi:
+        wrist_3 -= 2 * np.pi
+    while wrist_3 < -2 * np.pi:
+        wrist_3 += 2 * np.pi
+    return wrist_3
+
 def nearest(times, target):
     """Indeks for den tidsværdi, der ligger nærmest target."""
     i = bisect_left(times, target)
@@ -215,6 +223,13 @@ def scan_file(path, typestore, fps, offset = 0):
 
     joints.sort(key=lambda x: x[0])
     grippers.sort(key=lambda x: x[0])
+
+    # Kun startposen wrappes. Resten af episoden får samme offset,
+    # så bevægelsen er uændret og wrist_3 ikke hopper midt i episoden.
+    wrist_3_start = joints[0][1][5]
+    wrist_3_offset = wrap_wrist_3(wrist_3_start) - wrist_3_start
+    for _, q in joints:
+        q[5] += wrist_3_offset
     joint_times = [x[0] for x in joints]
     gripper_times = [x[0] for x in grippers]
 
