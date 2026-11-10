@@ -90,7 +90,8 @@ import lerobot.scripts.lerobot_train as lerobot_train
 _METRICS_CSV = Path(
     next(arg.partition("=")[2] for arg in sys.argv if arg.startswith("--output_dir="))
 ) / "training_metrics.csv"
-_EARLY_STOPPING_PATIENCE = 10
+_EARLY_STOPPING_PATIENCE = 5
+_EARLY_STOPPING_MIN_DELTA = 0.001
 _LATEST_METRICS = None
 _BEST_LOSS = math.inf
 _STALE_LOG_INTERVALS = 0
@@ -116,7 +117,7 @@ def _restore_early_stopping_state():
                 continue
             if not math.isfinite(loss):
                 continue
-            if loss < _BEST_LOSS:
+            if loss < _BEST_LOSS - _EARLY_STOPPING_MIN_DELTA:
                 _BEST_LOSS = loss
                 _STALE_LOG_INTERVALS = 0
             else:
@@ -161,7 +162,7 @@ def _record_training_metrics(tracker):
         csv_file.flush()
 
     loss = float(metrics["loss"])
-    if loss < _BEST_LOSS:
+    if loss < _BEST_LOSS - _EARLY_STOPPING_MIN_DELTA:
         _BEST_LOSS = loss
         _STALE_LOG_INTERVALS = 0
     else:
@@ -170,9 +171,10 @@ def _record_training_metrics(tracker):
             _SHOULD_STOP = True
             logging.warning(
                 "Early stopping at step %s: loss did not improve for %s log intervals "
-                "(best loss: %.6f).",
+                "with min_delta=%.3f (best loss: %.6f).",
                 metrics["steps"],
                 _EARLY_STOPPING_PATIENCE,
+                _EARLY_STOPPING_MIN_DELTA,
                 _BEST_LOSS,
             )
 
