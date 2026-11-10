@@ -35,34 +35,34 @@ def generate_launch_description():
                 'launch_rviz': 'false',
                 }.items() 
         ),
-        # IncludeLaunchDescription(
-        #     PythonLaunchDescriptionSource([
-        #         PathJoinSubstitution([
-        #             FindPackageShare('ur_moveit_config'),
-        #             'launch/ur_moveit.launch.py'
-        #         ])
-        #     ]),
-        #     launch_arguments={
-        #         'ur_type': 'ur5e',
-        #         'launch_rviz': 'false',
-        #         }.items()   
-        #),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([
+                PathJoinSubstitution([
+                    FindPackageShare('ur_moveit_config'),
+                    'launch/ur_moveit.launch.py'
+                ])
+            ]),
+            launch_arguments={
+                'ur_type': 'ur5e',
+                'launch_rviz': 'false',
+                }.items()   
+        ),
         # Node(
         #     package='vla_publisher',
         #     executable='manual_prompter',
         #     name='sim'
         # # ),
-        # Node(
-        #     package='vla_publisher',
-        #     executable='vla_wrapper',
-        #     name='sim'
-        # ),
+        Node(
+            package='vla_publisher',
+            executable='vla_wrapper',
+            name='sim'
+        ),
         
-        # Node(
-        #     package='robot_integration',
-        #     executable='moveit_controller',
-        #     name='sim'
-        # ),
+        Node(
+            package='robot_integration',
+            executable='moveit_controller',
+            name='sim'
+        ),
         Node(
             package= 'onrobot_2fg7',
             executable= 'grip',
@@ -71,16 +71,16 @@ def generate_launch_description():
 
         # SpaceMouse teleop via the driver's twist_controller.
         # Disable with: ros2 launch launch/launch.py teleop:=false
-        Node(
-            package='robot_integration',
-            executable='robot_teleop_ros',
-            name='robot_teleop_ros',
-            output='screen',
-            condition=IfCondition(LaunchConfiguration('teleop')),
-            parameters=[{
-                'max_lin': 0.1,
-                'max_ang': 0.4,
-                'frame': 'base',
-            }],
-        ),
+        # Node(
+        #     package='robot_integration',
+        #     executable='robot_teleop_ros',
+        #     name='robot_teleop_ros',
+        #     output='screen',
+        #     condition=IfCondition(LaunchConfiguration('teleop')),
+        #     parameters=[{
+        #         'max_lin': 0.1,
+        #         'max_ang': 0.4,
+        #         'frame': 'base',
+        #     }],
+        # ),
     ])

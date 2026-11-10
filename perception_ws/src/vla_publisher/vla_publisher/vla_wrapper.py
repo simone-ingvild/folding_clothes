@@ -151,7 +151,7 @@ class VLAWrapper(Node):
         )
         
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.model_id = "/home/charlotte/folding_clothes/lerobot_dataset/trained_dataset/lerobot_dataset_train_output/checkpoints/last/pretrained_model"
+        self.model_id = "/home/charlotte/folding_clothes/lerobot_dataset_mouse/lerobot_dataset_mouse_output/lerobot_dataset_mouse_output/checkpoints/last/pretrained_model"
         self.policy = SmolVLAPolicy.from_pretrained(self.model_id).to(self.device).eval()
         self.preprocess, self.postprocess = make_pre_post_processors(self.policy.config, self.model_id,
                                                            preprocessor_overrides={"device_processor": {"device": str(self.device)}},

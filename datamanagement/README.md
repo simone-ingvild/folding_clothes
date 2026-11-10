@@ -54,6 +54,16 @@ Settings are hardcoded in the `sys.argv` list in `dataset_train.py`:
 
 Training on CPU works, but is very slow (about 16 s per step at batch size 2). Use a machine with a CUDA GPU for real runs.
 
+## 3. Plot the loss
+
+To create a training-loss plot from a metrics CSV:
+
+```bash
+python datamanagement/plot_training_loss.py WRNF/lerobot_dataset_mouse_output/training_metrics.csv
+```
+
+The script saves `training_metrics_loss.png` next to the CSV. If the CSV contains a `validation_loss`, `val_loss` or `eval_loss` column, it plots that alongside training loss. Training loss by itself cannot show whether the model is overfitting; a validation-loss curve is needed for that comparison.
+
 ## Troubleshooting
 
 **LeRobot downloads another dataset, or `meta/info.json` describes the wrong data (e.g. PushT).**
