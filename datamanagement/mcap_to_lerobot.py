@@ -220,7 +220,7 @@ def scan_file(path, typestore, fps, offset = 0):
 
     # Fast samplingfrekvens. Vælg nærmeste billede for hvert tidspunkt.
     period = int(1_000_000_000 / fps)
-    sample_times = list(range(image_times[0] + offset*1_000_000_000, image_times[-1] + 1 + offset*1_000_000_000, period))
+    sample_times = list(range(image_times[0] + offset*1_000_000, image_times[-1] + 1 + offset*1_000_000, period))
 
     states = []
     wanted = {}
@@ -485,7 +485,7 @@ def main():
 
             # Same episode again with 41 offset to get more episodes
             states, wanted, this_shape, image_count = scan_file(
-                mcap_file, typestore, args.fps, offset = 41
+                mcap_file, typestore, args.fps, offset = 41 
             )
             if this_shape != shape:
                 raise ValueError(

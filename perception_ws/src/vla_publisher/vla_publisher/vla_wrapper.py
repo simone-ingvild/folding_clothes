@@ -15,6 +15,9 @@ from lerobot.policies.factory import make_pre_post_processors
 import torch
 import torchvision.transforms.functional as TF
 import numpy as np
+import json
+import tempfile
+from pathlib import Path
 
 import argparse
 import draccus.wrappers.suppressing_argparse
@@ -23,6 +26,7 @@ from PIL import Image
 
 from cv_bridge import CvBridge
 from sensor_msgs.msg import Image as RosImage
+from lerobot.policies.smolvla.configuration_smolvla import SmolVLAConfig
 
 DEPTH_MIN_MM = 400
 DEPTH_MAX_MM = 1400
@@ -152,7 +156,21 @@ class VLAWrapper(Node):
         
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.model_id = "/home/charlotte/folding_clothes/lerobot_dataset_mouse/lerobot_dataset_mouse_output/lerobot_dataset_mouse_output/checkpoints/last/pretrained_model"
-        self.policy = SmolVLAPolicy.from_pretrained(self.model_id).to(self.device).eval()
+        config_path = Path(self.model_id) / "config.json"
+        with config_path.open() as config_file:
+            policy_config = json.load(config_file)
+        policy_config.pop("dtype", None)
+        policy_config.pop("optimizer_fused", None)
+        with tempfile.TemporaryDirectory() as config_dir:
+            Path(config_dir, "config.json").write_text(json.dumps(policy_config))
+            config = SmolVLAConfig.from_pretrained(
+                config_dir,
+                cli_overrides=["--device", str(self.device)],
+            )
+        self.policy = SmolVLAPolicy.from_pretrained(
+            self.model_id,
+            config=config,
+        ).to(self.device).eval()
         self.preprocess, self.postprocess = make_pre_post_processors(self.policy.config, self.model_id,
                                                            preprocessor_overrides={"device_processor": {"device": str(self.device)}},
         )
