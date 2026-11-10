@@ -111,6 +111,7 @@ Kør fra repo-roden. Finder alle `.mcap`-filer i `episodes/` og gemmer de beskå
 ```bash
 cd folding_clothes
 python3 datamanagement/crop_mcap.py episodes /media/toshiba/episodes_cropped
+python3 datamanagement/move_metadatafile.py episodes/ /media/toshiba/episodes_cropped
 ```
 
 ## Train dataset

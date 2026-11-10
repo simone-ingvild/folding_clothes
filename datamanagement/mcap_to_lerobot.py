@@ -55,6 +55,8 @@ DEPTH_MAX_MM = 1400  # alt længere væk end 1.4 m bliver hvidt;
 # Suffixerne matches i rækkefølge, så den første der passer vinder.
 TASK_MAP = {
     "dup": "pad the shirt flat",
+    "dup_r": "pad the shirt flat",
+    "dup_l": "pad the shirt flat",
     "arm_r": "fold the right sleeve of the shirt",
     "bot_r": "fold the right bottom corner of the shirt",
     "fin_r": "perform the right final fold of the shirt",
@@ -62,7 +64,10 @@ TASK_MAP = {
     "bot_l": "fold the left bottom corner of the shirt",
     "fin_l": "perform the left final fold of the shirt",
     "tur": "turn the shirt over",
-    "fol": "fold the shirt",
+    "tur_r": "turn the shirt over",
+    "tur_l": "turn the shirt over",
+    "fold_r": "fold the shirt right",
+    "fold_l": "fold the shirt left",
 }
 
 def infer_task(episode_name: str) -> str:
@@ -71,18 +76,12 @@ def infer_task(episode_name: str) -> str:
     - Fjerner evt. side‑suffixer som _r, _l, -r, -l.
     - Matcher derefter på de tilbageværende grund‑suffixer.
     """
-    # Fjern alt efter sidste '_' eller '-', men kun hvis det er r/l.
-    import re
-    # Eksempel: "shirt_001_dup_r" → "shirt_001_dup"
-    base_name = re.sub(r"([_-])([rl])$", "", episode_name)
+    base_name = episode_name
 
     # Gå gennem kortet i længde‑nedadgående rækkefølge (mest specifik først)
     for suffix in sorted(TASK_MAP, key=len, reverse=True):
         if base_name.endswith(suffix):
             return TASK_MAP[suffix]
-
-    # Fald‑back hvis intet kendt suffix findes
-    return "manipulate the shirt"
 # ── MCAP-hjælpefunktioner ───────────────────────────────────────
 
 def messages(path, typestore, topics):
