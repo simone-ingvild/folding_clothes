@@ -8,6 +8,7 @@ from std_msgs.msg import Bool
 from std_msgs.msg import Float32
 from std_msgs.msg import String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+from onrobot_2fg7_interfaces.srv import Grip
 
 from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
 from lerobot.policies.factory import make_pre_post_processors
@@ -35,9 +36,9 @@ MAX_STEPS = 12 * 30  # 30 s at 12 Hz
 
 # Chunking: modellen planlægger 50 steps frem fra én observation.
 # Vi sender hele chunken som én trajectory og venter til robotten er færdig.
-STEPS_PER_CHUNK = 50        # hvor mange af modellens actions vi kører før næste observation
+STEPS_PER_CHUNK = 10        # hvor mange af modellens actions vi kører før næste observation
 SECONDS_PER_STEP = 1 / 12   # datasættet er samplet med 12 fps
-SLOWDOWN = 2.0              # 1.0 = samme fart som demoerne, 2.0 = halv fart
+SLOWDOWN = 1.0              # 1.0 = samme fart som demoerne, 2.0 = halv fart
 MAX_START_JUMP_RAD = 0.2    # afvis chunken hvis første punkt er længere væk end dette
 
 # Samme rækkefølge som observation.state/action i datasættet (mcap_to_lerobot.py)
@@ -49,8 +50,11 @@ JOINT_NAMES = [
     "wrist_2_joint",
     "wrist_3_joint",
 ]
-# Bruges indtil /gripper_state publiceres. 37 mm = åben (max i datasættet)
-GRIPPER_DEFAULT_MM = 37.0
+# Griberen i datasættet er den kommanderede bredde fra teleop (/gripper_state),
+# som kun er åben eller lukket. Modellens output rundes til en af de to.
+GRIPPER_OPEN_MM = 37.0
+GRIPPER_CLOSED_MM = 6.0
+GRIPPER_THRESHOLD_MM = (GRIPPER_OPEN_MM + GRIPPER_CLOSED_MM) / 2
 
 # Python 3.14 patch til draccus / argparse
 def _clean_type_kwargs(kwargs):
@@ -114,13 +118,6 @@ class VLAWrapper(Node):
             10
         )
 
-        self.subscription_gripper_ = self.create_subscription(
-            Float32,
-            '/onrobot_2fg7_status',
-            self.gripper_callback,
-            10
-        )
-
         self.publisher_trajectory = self.create_publisher(
             JointTrajectory,
             '/vla_publisher/joint_trajectory',
@@ -147,13 +144,18 @@ class VLAWrapper(Node):
             self.shirt_stop_condition_callback,
             10
         )
+        # Kommanderet bredde i mm, samme som teleop publicerer under optagelse
+        self.gripper_width = GRIPPER_OPEN_MM
+        self.pending_gripper = None  # bredde der sendes når den afkortede chunk er kørt
 
         self.publisher_gripper_ = self.create_publisher(
             Float32,
-            '/vla_publisher/gripper',
+            '/gripper_state',
             10
         )
-        
+
+        self.grip_client = self.create_client(Grip, '/grip')
+
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.model_id = "/home/charlotte/folding_clothes/lerobot_dataset_mouse/lerobot_dataset_mouse_output/lerobot_dataset_mouse_output/checkpoints/last/pretrained_model"
         config_path = Path(self.model_id) / "config.json"
@@ -184,10 +186,6 @@ class VLAWrapper(Node):
             self.current_positions[name] = position
             #self.get_logger().info(f"Updated joint position: {name} = {position}")
 
-    def gripper_callback(self, msg):
-        self.current_positions['gripper'] = msg.external_width
-        #self.get_logger().info(f"Updated gripper position: {msg.data}")
-
     def image_callback(self, msg):
         self.current_image = msg
 
@@ -217,12 +215,42 @@ class VLAWrapper(Node):
         self.vla_string = vla_string
 
         self.step_count = 0
-        self.robot_ready = True
         self.shirt_status = None  # ignorer en gammel STOP hvis LPAP-noden er død
         self.policy.reset()
 
+        # Demoerne starter med åben griber; robot_ready sættes når den er åben
+        self.pending_gripper = None
+        self.grip(GRIPPER_OPEN_MM)
+
     def robot_ready_callback(self, msg):
+        if msg.data and self.pending_gripper is not None:
+            # Armen er nået til det step hvor griberen skal skifte
+            width, self.pending_gripper = self.pending_gripper, None
+            self.grip(width)
+            return
         self.robot_ready = msg.data
+
+    def grip(self, width):
+        """Sender bredden til /grip og sætter robot_ready når griberen er færdig."""
+        if width is None or width < GRIPPER_CLOSED_MM:
+            return  # ingen ændring
+        self.gripper_width = width
+        self.publisher_gripper_.publish(Float32(data=float(width)))
+        self.robot_ready = False
+
+        if not self.grip_client.service_is_ready():
+            self.get_logger().error('/grip findes ikke, griberen bevæger sig ikke')
+            self.robot_ready = True
+            return
+            
+
+        request = Grip.Request()
+        request.gap = float(width)
+        request.force = 20
+        request.speed = 50
+        future = self.grip_client.call_async(request)
+        future.add_done_callback(lambda _: setattr(self, 'robot_ready', True))
+        self.get_logger().info(f'Griber → {width:.1f} mm')
 
     def vla_update_callback(self):
         def convert_image_to_tensor(image_msg):
@@ -268,11 +296,10 @@ class VLAWrapper(Node):
         frame = string_task(self.vla_string)
 
         frame['observation.images.camera1'] = img_tensor
-        frame['observation.images.camera2'] = depth_img_tensor 
-        self.current_positions['gripper'] = self.current_positions.get('gripper', GRIPPER_DEFAULT_MM )  # Default to 37.0 if not available
+        frame['observation.images.camera2'] = depth_img_tensor
 
         self.get_logger().info('Image converted to tensor and added to observation frame')
-        state = [self.current_positions[j] for j in JOINT_NAMES] + [self.current_positions['gripper']]
+        state = [self.current_positions[j] for j in JOINT_NAMES] + [self.gripper_width]
         frame["observation.state"] = torch.tensor(state, dtype=torch.float32).to(self.device)
 
         batch = self.preprocess(frame)
@@ -285,9 +312,16 @@ class VLAWrapper(Node):
             self.vla_string = None  # stop tasken i stedet for at lave et stort hop
             return
 
+        chunk, gripper_change = self.split_gripper_change(chunk)
+        self.step_count += max(len(chunk), 1)
+
+        if len(chunk) == 0:
+            self.grip(gripper_change)  # skift med det samme, armen står stille
+            return
+
+        self.pending_gripper = gripper_change
         self.publish_chunk(chunk)
         self.robot_ready = False
-        self.step_count += len(chunk)
 
     def predict_chunk(self, batch):
         """Returnerer de næste STEPS_PER_CHUNK actions som numpy-array (steps x 7).
@@ -298,6 +332,20 @@ class VLAWrapper(Node):
             chunk = self.policy.predict_action_chunk(batch)  # (1, steps, 7), normaliseret
             chunk = self.postprocess(chunk)                    # tilbage til rad og mm
         return chunk.cpu().numpy()[0][:STEPS_PER_CHUNK]
+
+    def split_gripper_change(self, chunk):
+        """Afkorter chunken ved første step hvor griberen skal skifte.
+
+        Returnerer (chunk, ny bredde). Armen kører stepsene før skiftet, så
+        griberen lukker det rigtige sted, og næste observation ser den nye
+        griber-tilstand. Ny bredde er None hvis griberen ikke skifter.
+        """
+        targets = np.where(chunk[:, 6] < GRIPPER_THRESHOLD_MM, GRIPPER_CLOSED_MM, GRIPPER_OPEN_MM)
+        changes = np.flatnonzero(targets != self.gripper_width)
+        if len(changes) == 0:
+            return chunk, None
+        step = changes[0]
+        return chunk[:step], float(targets[step])
 
     def current_joint_angles(self):
         return np.array([self.current_positions[j] for j in JOINT_NAMES])
@@ -327,13 +375,6 @@ class VLAWrapper(Node):
 
         self.publisher_trajectory.publish(trajectory)
         self.get_logger().info(f'Publishing trajectory with {len(chunk)} steps')
-
-        # Gripperen følger chunkens sidste punkt
-        self.publish_gripper(Float32(data=float(chunk[-1][6])))
-
-    def publish_gripper(self, gripper_value):
-        self.publisher_gripper_.publish(gripper_value)
-        self.get_logger().info('Publishing gripper value: %s' % gripper_value)
 
 
 

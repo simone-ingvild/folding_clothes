@@ -6,7 +6,9 @@
   <description>TODO: Package description</description>
   <maintainer email="minifrom@gmail.com">AndreasFrom</maintainer>
   <license>TODO: License declaration</license>
-  
+
+  <exec_depend>onrobot_2fg7_interfaces</exec_depend>
+
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_mypy</test_depend>
