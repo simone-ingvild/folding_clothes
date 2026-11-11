@@ -173,8 +173,19 @@ class VLAWrapper(Node):
             self.model_id,
             config=config,
         ).to(self.device).eval()
+        # The checkpoint may store tokenizer_name as a path relative to the checkpoint
+        # (e.g. "tokenizer"), which would otherwise be resolved against the node's cwd
+        # and then looked up on the Hugging Face Hub (404).
+        preprocessor_overrides = {"device_processor": {"device": str(self.device)}}
+        local_tokenizer = Path(self.model_id) / "tokenizer"
+        if local_tokenizer.is_dir():
+            tokenizer_name = str(local_tokenizer)
+        else:
+            tokenizer_name = self.policy.config.vlm_model_name
+        preprocessor_overrides["tokenizer_processor"] = {"tokenizer_name": tokenizer_name}
+        self.get_logger().info(f"Loading tokenizer from: {tokenizer_name}")
         self.preprocess, self.postprocess = make_pre_post_processors(self.policy.config, self.model_id,
-                                                           preprocessor_overrides={"device_processor": {"device": str(self.device)}},
+                                                           preprocessor_overrides=preprocessor_overrides,
         )
 
     def shirt_stop_condition_callback(self, msg):
