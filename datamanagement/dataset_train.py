@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 
-
+# Køres sådan her accelerate launch --multi_gpu --num_processes=2 --num_machines=1 --mixed_precision=bf16 --dynamo_backend=no WRNF/dataset_train.py
 # code from https://huggingface.co/docs/lerobot/main/en/il_robots
 import argparse
 import builtins
 import csv
 import json
 import math
+import os
 import random
 import shutil
 import sys
@@ -71,31 +72,43 @@ draccus.wrappers.suppressing_argparse.SuppressingArgumentParser.add_argument = _
 
 sys.argv = [
     "train.py",
-    "--policy.path=lerobot/smolvla_base",
+    "--policy.path=WRNF/lerobot_dataset_right_arm_output/checkpoints/last/pretrained_model",
     "--dataset.repo_id=favn/folding_shirts",
-    "--dataset.root=WRNF/lerobot_dataset_mouse",
+    "--dataset.root=WRNF/lerobot_dataset_right_arm",
     "--batch_size=64",
     "--steps=20000",
-    "--output_dir=WRNF/lerobot_dataset_mouse_output",
+    "--output_dir=WRNF/lerobot_dataset_right_arm_output2",
     "--log_freq=200",
     "--save_freq=1000",
-    "--dataset.video_backend=pyav",
+    "--num_workers=16",
     "--policy.push_to_hub=false",
+    "--policy.device=cuda",
     "--dataset.image_transforms.enable=true",
+    "--dataset.video_backend=pyav",
+    "--dataset.image_transforms.backend=gpu",
+    "--accelerator.ddp.find_unused_parameters=false",
 ]
 # ────────────────────────────────────────────────────────────────
 
 import lerobot.scripts.lerobot_train as lerobot_train
 
-_METRICS_CSV = Path(
-    next(arg.partition("=")[2] for arg in sys.argv if arg.startswith("--output_dir="))
-) / "training_metrics.csv"
+
+def _argv_value(name):
+    return next(arg.partition("=")[2] for arg in sys.argv if arg.startswith(f"--{name}="))
+
+
+_METRICS_CSV = Path(_argv_value("output_dir")) / "training_metrics.csv"
+_LOG_FREQ = int(_argv_value("log_freq"))
+_TOTAL_STEPS = int(_argv_value("steps"))
 _EARLY_STOPPING_PATIENCE = 5
 _EARLY_STOPPING_MIN_DELTA = 0.001
 _LATEST_METRICS = None
 _BEST_LOSS = math.inf
 _STALE_LOG_INTERVALS = 0
 _SHOULD_STOP = False
+# Under `accelerate launch` every GPU runs this script as its own process. Only rank 0
+# logs metrics, so only rank 0 can rank/prune checkpoints and decide on early stopping.
+_IS_MAIN_PROCESS = os.environ.get("RANK", "0") == "0"
 
 _original_metrics_str = lerobot_train.MetricsTracker.__str__
 _original_save_checkpoint = lerobot_train.save_checkpoint
@@ -124,13 +137,37 @@ def _restore_early_stopping_state():
                 _STALE_LOG_INTERVALS += 1
 
 
+def _sync_should_stop():
+    """Share rank 0's early-stopping decision with all ranks.
+
+    Without this, rank 0 stops while rank 1 keeps training and hangs forever
+    in the next DDP gradient sync.
+    """
+    global _SHOULD_STOP
+
+    import torch
+    import torch.distributed as dist
+
+    if not (dist.is_available() and dist.is_initialized()) or dist.get_world_size() == 1:
+        return
+    device = torch.device("cuda", torch.cuda.current_device()) if dist.get_backend() == "nccl" else torch.device("cpu")
+    flag = torch.tensor([1 if _SHOULD_STOP else 0], dtype=torch.int32, device=device)
+    dist.broadcast(flag, src=0)
+    _SHOULD_STOP = bool(flag.item())
+
+
 def _training_range(*args):
     steps = _original_range(*args)
-    if len(args) != 2:
+    # Only wrap the main training loop: `for _ in range(step, cfg.steps)`.
+    if len(args) != 2 or args[1] != _TOTAL_STEPS:
         return steps
 
     def until_early_stopping():
         for step in steps:
+            # The previous iteration just finished; if it was a log step rank 0 may have
+            # decided to stop. Every rank reaches this point on the same step.
+            if step != args[0] and _LOG_FREQ > 0 and step % _LOG_FREQ == 0:
+                _sync_should_stop()
             if _SHOULD_STOP:
                 break
             yield step
@@ -183,6 +220,8 @@ def _record_training_metrics(tracker):
 
 def _save_checkpoint_with_metrics(*args, **kwargs):
     _original_save_checkpoint(*args, **kwargs)
+    if not _IS_MAIN_PROCESS:
+        return  # other ranks never log, so they have no loss to record
 
     checkpoint_dir = kwargs.get("checkpoint_dir", args[0] if args else None)
     step = kwargs.get("step", args[1] if len(args) > 1 else None)
@@ -206,6 +245,8 @@ def _save_checkpoint_with_metrics(*args, **kwargs):
 
 def _update_last_checkpoint_and_prune(checkpoint_dir):
     last_checkpoint = _original_update_last_checkpoint(checkpoint_dir)
+    if not _IS_MAIN_PROCESS:
+        return last_checkpoint  # only rank 0 deletes old checkpoints
     checkpoint_dir = Path(checkpoint_dir)
     checkpoints_dir = checkpoint_dir.parent
     ranked_checkpoints = []
