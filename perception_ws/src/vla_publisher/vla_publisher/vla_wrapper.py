@@ -1,11 +1,14 @@
 import rclpy
 from rclpy.node import Node
 from rclpy.duration import Duration
+from rclpy.executors import ExternalShutdownException
+from rclpy.time import Time
 
 from sensor_msgs.msg import Image as RosImage
 from sensor_msgs.msg import JointState as RosJointState
 from std_msgs.msg import Bool
 from std_msgs.msg import Float32
+from std_msgs.msg import Float64
 from std_msgs.msg import String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from onrobot_2fg7_interfaces.srv import Grip
@@ -18,6 +21,8 @@ import torchvision.transforms.functional as TF
 import numpy as np
 import json
 import tempfile
+import time
+from importlib import metadata
 from pathlib import Path
 
 import argparse
@@ -29,6 +34,12 @@ from cv_bridge import CvBridge
 from sensor_msgs.msg import Image as RosImage
 from lerobot.policies.smolvla.configuration_smolvla import SmolVLAConfig
 
+from vla_publisher.chunk_logger import ChunkLogger
+
+# Log hver prompt til ~/vla_logs (eller -p log_dir:=...) til analyse bagefter.
+# False = ingen filer, ingen ekstra subscriptions, robotten styres præcis som uden log.
+CHUNK_LOGGER = True
+
 DEPTH_MIN_MM = 400
 DEPTH_MAX_MM = 1400
 
@@ -36,10 +47,10 @@ MAX_STEPS = 12 * 30  # 30 s at 12 Hz
 
 # Chunking: modellen planlægger 50 steps frem fra én observation.
 # Vi sender hele chunken som én trajectory og venter til robotten er færdig.
-STEPS_PER_CHUNK = 10        # hvor mange af modellens actions vi kører før næste observation
+STEPS_PER_CHUNK = 50        # hvor mange af modellens actions vi kører før næste observation
 SECONDS_PER_STEP = 1 / 12   # datasættet er samplet med 12 fps
 SLOWDOWN = 1.0              # 1.0 = samme fart som demoerne, 2.0 = halv fart
-MAX_START_JUMP_RAD = 0.2    # afvis chunken hvis første punkt er længere væk end dette
+MAX_START_JUMP_RAD = 0.3    # afvis chunken hvis første punkt er længere væk end dette
 
 # Samme rækkefølge som observation.state/action i datasættet (mcap_to_lerobot.py)
 JOINT_NAMES = [
@@ -77,6 +88,18 @@ class VLAWrapper(Node):
 
     def __init__(self):
         super().__init__('vla_wrapper')
+
+        # Log pr. prompt til analyse bagefter (slås til/fra med CHUNK_LOGGER øverst)
+        self.declare_parameter('log_dir', str(Path.home() / 'vla_logs'))
+        self.run_log = ChunkLogger(
+            self.get_parameter('log_dir').value if CHUNK_LOGGER else None,
+            info=self.get_logger().info,
+            warn=self.get_logger().warning,
+        )
+        self.chunk_index = 0
+        self.last_joint_time = None
+        self.last_publish_time = None
+        self.speed_scaling = None
 
         self.bridge = CvBridge()  # gerne som self.bridge i noden
 
@@ -156,6 +179,15 @@ class VLAWrapper(Node):
 
         self.grip_client = self.create_client(Grip, '/grip')
 
+        # Hastigheds-slideren på robotten i procent (kun til loggen)
+        if CHUNK_LOGGER:
+            self.subscription_speed_scaling = self.create_subscription(
+                Float64,
+                '/speed_scaling_state_broadcaster/speed_scaling',
+                self.speed_scaling_callback,
+                10
+            )
+
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.model_id = "/home/charlotte/folding_clothes/lerobot_dataset_mouse/lerobot_dataset_mouse_output/lerobot_dataset_mouse_output/checkpoints/last/pretrained_model"
         config_path = Path(self.model_id) / "config.json"
@@ -196,6 +228,62 @@ class VLAWrapper(Node):
         for name, position in zip(msg.name, msg.position):
             self.current_positions[name] = position
             #self.get_logger().info(f"Updated joint position: {name} = {position}")
+        self.last_joint_time = time.monotonic()
+        if self.run_log.active and all(j in self.current_positions for j in JOINT_NAMES):
+            stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+            self.run_log.joint_state(self.last_joint_time, stamp,
+                                     [self.current_positions[j] for j in JOINT_NAMES],
+                                     self.gripper_width)
+
+    def speed_scaling_callback(self, msg):
+        value = float(msg.data)
+        if self.speed_scaling is None or abs(value - self.speed_scaling) > 0.5:
+            self.run_log.event('speed_scaling', percent=value)
+        self.speed_scaling = value
+
+    def run_metadata(self):
+        """Info om model og opsætning til run.json. Kaldes kun når CHUNK_LOGGER er slået til."""
+        def package_version(name):
+            try:
+                return metadata.version(name)
+            except metadata.PackageNotFoundError:
+                return None
+
+        cfg = self.policy.config
+        normalization = {}
+        try:
+            # Den mean/std modellen er trænet med (fra checkpointet), så vi kan
+            # se hvor stor en fejl i normaliseret rum er i radianer
+            for pipeline_name, pipeline in (('preprocess', self.preprocess), ('postprocess', self.postprocess)):
+                for step in pipeline.steps:
+                    if hasattr(step, 'norm_map'):
+                        stats = {k: v for k, v in step.state_dict().items()
+                                 if k.startswith(('action.', 'observation.state.'))}
+                        normalization[pipeline_name] = stats
+        except Exception as error:  # må ikke stoppe kørslen
+            normalization['error'] = repr(error)
+
+        return {
+            'model_id': self.model_id,
+            'device': str(self.device),
+            'gpu': torch.cuda.get_device_name(self.device) if self.device.type == 'cuda' else None,
+            'versions': {name: package_version(name) for name in ('lerobot', 'torch', 'transformers')},
+            'policy': {name: getattr(cfg, name, None) for name in (
+                'chunk_size', 'n_action_steps', 'num_steps', 'resize_imgs_with_padding',
+                'normalization_mapping')},
+            'normalization': normalization,
+            'constants': {
+                'STEPS_PER_CHUNK': STEPS_PER_CHUNK,
+                'SECONDS_PER_STEP': SECONDS_PER_STEP,
+                'SLOWDOWN': SLOWDOWN,
+                'MAX_START_JUMP_RAD': MAX_START_JUMP_RAD,
+                'MAX_STEPS': MAX_STEPS,
+                'GRIPPER_OPEN_MM': GRIPPER_OPEN_MM,
+                'GRIPPER_CLOSED_MM': GRIPPER_CLOSED_MM,
+            },
+            'joint_names': JOINT_NAMES,
+            'speed_scaling_percent_at_start': self.speed_scaling,
+        }
 
     def image_callback(self, msg):
         self.current_image = msg
@@ -226,14 +314,19 @@ class VLAWrapper(Node):
         self.vla_string = vla_string
 
         self.step_count = 0
+        self.chunk_index = 0
         self.shirt_status = None  # ignorer en gammel STOP hvis LPAP-noden er død
         self.policy.reset()
+        self.run_log.start(vla_string, self.run_metadata)  # gør intet når CHUNK_LOGGER = False
 
         # Demoerne starter med åben griber; robot_ready sættes når den er åben
         self.pending_gripper = None
         self.grip(GRIPPER_OPEN_MM)
 
     def robot_ready_callback(self, msg):
+        since_publish = None if self.last_publish_time is None else time.monotonic() - self.last_publish_time
+        self.run_log.event('robot_ready', data=bool(msg.data), since_publish_s=since_publish,
+                           pending_gripper=self.pending_gripper)
         if msg.data and self.pending_gripper is not None:
             # Armen er nået til det step hvor griberen skal skifte
             width, self.pending_gripper = self.pending_gripper, None
@@ -249,19 +342,25 @@ class VLAWrapper(Node):
         self.publisher_gripper_.publish(Float32(data=float(width)))
         self.robot_ready = False
 
-        if not self.grip_client.service_is_ready():
+        service_ready = self.grip_client.service_is_ready()
+        self.run_log.event('grip', width_mm=float(width), service_ready=service_ready)
+        if not service_ready:
             self.get_logger().error('/grip findes ikke, griberen bevæger sig ikke')
             self.robot_ready = True
             return
-            
+
 
         request = Grip.Request()
         request.gap = float(width)
         request.force = 20
         request.speed = 50
         future = self.grip_client.call_async(request)
-        future.add_done_callback(lambda _: setattr(self, 'robot_ready', True))
+        future.add_done_callback(self.grip_done)
         self.get_logger().info(f'Griber → {width:.1f} mm')
+
+    def grip_done(self, future):
+        self.robot_ready = True
+        self.run_log.event('grip_done')
 
     def vla_update_callback(self):
         def convert_image_to_tensor(image_msg):
@@ -284,6 +383,7 @@ class VLAWrapper(Node):
         if self.step_count >= MAX_STEPS or (self.shirt_status == "STOP"):
             reason = 'trøjen er foldet ud (STOP)' if self.shirt_status == "STOP" else f'{MAX_STEPS} steps'
             self.get_logger().info(f'Task færdig efter {self.step_count} steps: {reason}')
+            self.run_log.end(reason, step_count=self.step_count, chunks=self.chunk_index)
             self.vla_string = None
             self.policy.reset()
             return
@@ -300,9 +400,14 @@ class VLAWrapper(Node):
         if not self.robot_ready:
             return  # robotten kører stadig den forrige chunk
 
+        obs = {'t_obs': time.monotonic(), 'obs_time': self.get_clock().now(), 'step_count': self.step_count}
+
         img_tensor = convert_image_to_tensor(self.current_image)
         depth_img_tensor = depth_image_to_tensor(self.current_depth_image)
-        
+
+        if self.chunk_index == 0:
+            self.log_first_images(img_tensor, depth_img_tensor)
+
         # 3. Opret observation-dictionary med billeder, robot-tilstand og opgave-instruktion
         frame = string_task(self.vla_string)
 
@@ -313,13 +418,19 @@ class VLAWrapper(Node):
         state = [self.current_positions[j] for j in JOINT_NAMES] + [self.gripper_width]
         frame["observation.state"] = torch.tensor(state, dtype=torch.float32).to(self.device)
 
+        t_inference = time.monotonic()
         batch = self.preprocess(frame)
         self.get_logger().info('Observation frame preprocessed for VLA model')
 
-        chunk = self.predict_chunk(batch)
+        full_chunk = self.predict_chunk(batch)
+        chunk = full_chunk[:STEPS_PER_CHUNK]
         self.get_logger().info(f'Predicted chunk with {len(chunk)} steps')
+        obs.update(inference_s=time.monotonic() - t_inference, state=state, full_chunk=full_chunk)
 
         if not self.chunk_starts_near_robot(chunk):
+            self.log_chunk(obs, accepted=False)
+            self.run_log.end('chunk startede for langt fra robotten',
+                             step_count=self.step_count, chunks=self.chunk_index)
             self.vla_string = None  # stop tasken i stedet for at lave et stort hop
             return
 
@@ -327,22 +438,84 @@ class VLAWrapper(Node):
         self.step_count += max(len(chunk), 1)
 
         if len(chunk) == 0:
+            self.log_chunk(obs, accepted=True, executed=chunk, gripper_change=gripper_change)
             self.grip(gripper_change)  # skift med det samme, armen står stille
             return
 
         self.pending_gripper = gripper_change
         self.publish_chunk(chunk)
         self.robot_ready = False
+        self.last_publish_time = time.monotonic()
+        self.log_chunk(obs, accepted=True, executed=chunk, gripper_change=gripper_change,
+                       t_published=self.last_publish_time)
+
+    def log_first_images(self, img_tensor, depth_img_tensor):
+        """Gemmer præcis de billeder modellen får (før SmolVLA skalerer til 512x512)."""
+        if not self.run_log.active:
+            return
+        try:
+            self.run_log.save_image('camera1_rgb.png', TF.to_pil_image(img_tensor.cpu()))
+            self.run_log.save_image('camera2_depth.png', TF.to_pil_image(depth_img_tensor.cpu()))
+            self.run_log.event('camera', **{
+                name: {'width': msg.width, 'height': msg.height, 'encoding': msg.encoding,
+                       'step': msg.step, 'frame_id': msg.header.frame_id}
+                for name, msg in (('color', self.current_image), ('depth', self.current_depth_image))
+            })
+        except Exception as error:  # logningen må aldrig stoppe robotten
+            self.get_logger().warning(f'VLA-log: kunne ikke gemme billeder: {error!r}')
+
+    def log_chunk(self, obs, accepted, executed=None, gripper_change=None, t_published=None):
+        """Skriver én linje til events.jsonl for en forudsagt chunk.
+
+        Alt der kun bruges til loggen regnes ud her, så det springes over når
+        CHUNK_LOGGER = False, og en fejl her ikke kan stoppe robotten.
+        """
+        index = self.chunk_index
+        self.chunk_index += 1
+        if not self.run_log.active:
+            return
+        try:
+            # Ingen callbacks kører mens denne timer-callback kører, så billederne og
+            # joint states er de samme som modellen fik
+            def age(msg):
+                return (obs['obs_time'] - Time.from_msg(msg.header.stamp)).nanoseconds * 1e-9
+
+            current = np.asarray(obs['state'][:6], dtype=np.float64)
+            full_chunk = obs['full_chunk']
+            record = {
+                'index': index,
+                'step_count': obs['step_count'],
+                't_obs': obs['t_obs'],
+                'inference_s': obs['inference_s'],
+                'color_age_s': age(self.current_image),
+                'depth_age_s': age(self.current_depth_image),
+                'joint_age_s': None if self.last_joint_time is None else obs['t_obs'] - self.last_joint_time,
+                'speed_scaling_percent': self.speed_scaling,
+                'state': obs['state'],
+                'chunk': full_chunk,  # alle modellens steps, også dem der ikke køres
+                'start_jump': np.abs(full_chunk[0, :6] - current),
+                'accepted': accepted,
+                'executed_steps': None if executed is None else len(executed),
+                'gripper_change': gripper_change,
+                't_published': t_published,
+            }
+            if executed is not None and len(executed):
+                path = np.vstack([current[None], executed[:, :6]])
+                record['max_step_delta'] = np.abs(np.diff(path, axis=0)).max(axis=0)
+            self.run_log.event('chunk', **record)
+            self.run_log.flush()
+        except Exception as error:  # logningen må aldrig stoppe robotten
+            self.get_logger().warning(f'VLA-log: kunne ikke logge chunk {index}: {error!r}')
 
     def predict_chunk(self, batch):
-        """Returnerer de næste STEPS_PER_CHUNK actions som numpy-array (steps x 7).
+        """Returnerer hele modellens chunk som numpy-array (chunk_size x 7).
 
         Hver række er [6 joint-vinkler i rad, gripper i mm] for ét step frem i tiden.
         """
         with torch.inference_mode():
             chunk = self.policy.predict_action_chunk(batch)  # (1, steps, 7), normaliseret
             chunk = self.postprocess(chunk)                    # tilbage til rad og mm
-        return chunk.cpu().numpy()[0][:STEPS_PER_CHUNK]
+        return chunk.cpu().numpy()[0]
 
     def split_gripper_change(self, chunk):
         """Afkorter chunken ved første step hvor griberen skal skifte.
@@ -394,10 +567,16 @@ def main(args=None):
 
     vla_wrapper = VLAWrapper()
 
-    rclpy.spin(vla_wrapper)
-
-    vla_wrapper.destroy_node()
-    rclpy.shutdown()
+    try:
+        rclpy.spin(vla_wrapper)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        # Gem loggen også når noden stoppes med Ctrl+C midt i en task
+        vla_wrapper.run_log.end('node stoppet', step_count=vla_wrapper.step_count,
+                                chunks=vla_wrapper.chunk_index)
+        vla_wrapper.destroy_node()
+        rclpy.try_shutdown()
 
 
 if __name__ == '__main__':
