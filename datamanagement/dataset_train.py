@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
-# Køres sådan her accelerate launch --multi_gpu --num_processes=2 --num_machines=1 --mixed_precision=bf16 --dynamo_backend=no WRNF/dataset_train.py
+# Køres sådan her (fra /work). Ctrl+C stopper træningen, kopiér med Ctrl+Shift+C:
+#   cd /work && accelerate launch --multi_gpu --num_processes=2 --num_machines=1 --mixed_precision=bf16 --dynamo_backend=no WRNF/dataset_train.py 2>&1 | tee WRNF/train.log
 # code from https://huggingface.co/docs/lerobot/main/en/il_robots
 import argparse
 import builtins
@@ -9,6 +10,7 @@ import json
 import math
 import os
 import random
+import re
 import shutil
 import sys
 import logging
@@ -72,19 +74,23 @@ draccus.wrappers.suppressing_argparse.SuppressingArgumentParser.add_argument = _
 
 sys.argv = [
     "train.py",
-    "--policy.path=WRNF/lerobot_dataset_right_arm_output/checkpoints/last/pretrained_model",
+    "--policy.path=lerobot/smolvla_base",
     "--dataset.repo_id=favn/folding_shirts",
     "--dataset.root=WRNF/lerobot_dataset_right_arm",
     "--batch_size=64",
     "--steps=20000",
-    "--output_dir=WRNF/lerobot_dataset_right_arm_output2",
+    "--output_dir=WRNF/lerobot_dataset_right_arm_C_output",
     "--log_freq=200",
     "--save_freq=1000",
-    "--num_workers=16",
+    "--dataset.eval_split=0.05",  # hold out the last 5% of each task's episodes for validation
+    "--eval_steps=1000",         # log eval_loss every 1000 steps
+    "--max_eval_samples=1280",   # cap validation at ~10 batches per GPU (~30-40 s instead of ~3.5 min)
+    "--num_workers=16",            # 40 overloaded the 96-core UCloud quota (CPU throttling slowed the GPU steps too)
     "--policy.push_to_hub=false",
     "--policy.device=cuda",
     "--dataset.image_transforms.enable=true",
     "--dataset.video_backend=pyav",
+    "--dataset.return_uint8=true", # pass images as bytes between processes (less copying)
     "--dataset.image_transforms.backend=gpu",
     "--accelerator.ddp.find_unused_parameters=false",
 ]
@@ -100,9 +106,10 @@ def _argv_value(name):
 _METRICS_CSV = Path(_argv_value("output_dir")) / "training_metrics.csv"
 _LOG_FREQ = int(_argv_value("log_freq"))
 _TOTAL_STEPS = int(_argv_value("steps"))
-_EARLY_STOPPING_PATIENCE = 5
-_EARLY_STOPPING_MIN_DELTA = 0.001
+_EARLY_STOPPING_PATIENCE = 10
+_EARLY_STOPPING_MIN_DELTA = 0.0005
 _LATEST_METRICS = None
+_LATEST_EVAL = None  # (step, eval_loss) of the last validation, used to rank checkpoints
 _BEST_LOSS = math.inf
 _STALE_LOG_INTERVALS = 0
 _SHOULD_STOP = False
@@ -237,8 +244,12 @@ def _save_checkpoint_with_metrics(*args, **kwargs):
     if not math.isfinite(loss):
         raise RuntimeError(f"Cannot rank checkpoint at step {step}: loss is not finite.")
     metadata_path = Path(checkpoint_dir) / "checkpoint_metrics.json"
+    metadata = {"step": step, "loss": loss}
+    # lerobot runs the validation just before saving, so this step's eval_loss is known.
+    if _LATEST_EVAL is not None and _LATEST_EVAL[0] == step:
+        metadata["eval_loss"] = _LATEST_EVAL[1]
     metadata_path.write_text(
-        json.dumps({"step": step, "loss": loss}, indent=2) + "\n",
+        json.dumps(metadata, indent=2) + "\n",
         encoding="utf-8",
     )
 
@@ -258,7 +269,9 @@ def _update_last_checkpoint_and_prune(checkpoint_dir):
         if not metadata_path.exists():
             continue
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-        ranked_checkpoints.append((float(metadata["loss"]), int(metadata["step"]), candidate))
+        # Keep the best checkpoints by validation loss (training loss if there is none).
+        rank_loss = metadata.get("eval_loss", metadata["loss"])
+        ranked_checkpoints.append((float(rank_loss), int(metadata["step"]), candidate))
 
     ranked_checkpoints.sort(key=lambda item: (item[0], -item[1]))
     keep = {candidate for _, _, candidate in ranked_checkpoints[:3]}
@@ -270,6 +283,34 @@ def _update_last_checkpoint_and_prune(checkpoint_dir):
     return last_checkpoint
 
 
+# lerobot only logs the validation loss ("step 1000: eval_loss=0.0123"), so catch that
+# log line and append it to eval_metrics.csv next to training_metrics.csv.
+_EVAL_METRICS_CSV = _METRICS_CSV.with_name("eval_metrics.csv")
+_EVAL_LOSS_PATTERN = re.compile(r"step\s*:?\s*(\d+)\s*:\s*eval_loss\s*[=:]\s*(\S+)")
+
+
+class _LoggingWithEvalCapture:
+    def __getattr__(self, name):
+        return getattr(logging, name)
+
+    def info(self, msg, *args, **kwargs):
+        kwargs.setdefault("stacklevel", 2)  # keep lerobot's file:line in the log
+        logging.info(msg, *args, **kwargs)
+        # Only plain strings: lerobot also logs the MetricsTracker object, and calling str()
+        # on it again would run _record_training_metrics a second time (duplicate CSV rows).
+        match = _EVAL_LOSS_PATTERN.search(msg) if isinstance(msg, str) else None
+        if match and _IS_MAIN_PROCESS:
+            global _LATEST_EVAL
+            _LATEST_EVAL = (int(match.group(1)), float(match.group(2)))
+            write_header = not _EVAL_METRICS_CSV.exists() or _EVAL_METRICS_CSV.stat().st_size == 0
+            with _EVAL_METRICS_CSV.open("a", newline="", encoding="utf-8") as csv_file:
+                writer = csv.writer(csv_file)
+                if write_header:
+                    writer.writerow(["steps", "eval_loss"])
+                writer.writerow([int(match.group(1)), float(match.group(2))])
+
+
+lerobot_train.logging = _LoggingWithEvalCapture()
 lerobot_train.MetricsTracker.__str__ = _record_training_metrics
 lerobot_train.save_checkpoint = _save_checkpoint_with_metrics
 lerobot_train.update_last_checkpoint = _update_last_checkpoint_and_prune

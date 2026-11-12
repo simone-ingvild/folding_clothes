@@ -76,6 +76,14 @@ def create_loss_plot(csv_path, output_path=None):
         raise FileNotFoundError(f"CSV file not found: {csv_path}")
 
     steps, training_losses, validation_losses = _read_metrics(csv_path)
+    validation_steps = steps
+    # dataset_train.py writes the validation loss to a separate eval_metrics.csv.
+    eval_csv_path = csv_path.with_name("eval_metrics.csv")
+    if not any(value == value for value in validation_losses) and eval_csv_path.is_file():
+        with eval_csv_path.open(newline="", encoding="utf-8-sig") as eval_file:
+            rows = [row for row in csv.DictReader(eval_file) if row.get("eval_loss")]
+        validation_steps = [float(row["steps"]) for row in rows]
+        validation_losses = [float(row["eval_loss"]) for row in rows]
     output_path = Path(output_path) if output_path else csv_path.with_name(f"{csv_path.stem}_loss.png")
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -86,7 +94,7 @@ def create_loss_plot(csv_path, output_path=None):
         value == value for value in validation_losses
     )  # NaN values are not equal to themselves.
     if has_validation_loss:
-        axis.plot(steps, validation_losses, label="Validation loss", linewidth=2)
+        axis.plot(validation_steps, validation_losses, label="Validation loss", linewidth=2, marker="o")
     else:
         axis.text(
             0.02,
