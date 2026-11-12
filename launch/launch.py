@@ -52,11 +52,11 @@ def generate_launch_description():
         #     executable='manual_prompter',
         #     name='sim'
         # # ),
-        # Node(
-        #     package='vla_publisher',
-        #     executable='vla_wrapper',
-        #     name='sim'
-        # ),
+        Node(
+            package='vla_publisher',
+            executable='vla_wrapper',
+            name='sim'
+        ),
         
         Node(
             package='robot_integration',
