@@ -534,8 +534,13 @@ class VLAWrapper(Node):
 
         Hver række er [6 joint-vinkler i rad, gripper i mm] for ét step frem i tiden.
         """
+        # Start flow matching fra nul-støj i stedet for tilfældig støj. Modellen fjerner ikke
+        # al startstøjen, og resten giver et nyt zigzag i hvert step (ca. 7x demoernes
+        # acceleration i offline-test). Nul-støj giver glatte chunks tæt på demoerne.
+        cfg = self.policy.config
+        noise = torch.zeros(1, cfg.chunk_size, cfg.max_action_dim, device=self.device)
         with torch.inference_mode():
-            chunk = self.policy.predict_action_chunk(batch)  # (1, steps, 7), normaliseret
+            chunk = self.policy.predict_action_chunk(batch, noise=noise)  # (1, steps, 7), normaliseret
             chunk = self.postprocess(chunk)                    # tilbage til rad og mm
         return chunk.cpu().numpy()[0]
 
