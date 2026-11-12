@@ -117,3 +117,20 @@ python3 datamanagement/move_metadatafile.py episodes/ /media/toshiba/episodes_cr
 ## Train dataset
 
 python3 WRND/dataset_train.py
+
+
+## Tokenizer error 
+# Sæt den rigtige sti ind her ved tokenizer name i filen /home/charlotte/folding_clothes/lerobot_dataset_right_arm/lerobot_dataset_right_arm_output3/checkpoints/last/pretrained_model/policy_preprocessor.json
+      <!-- "registry_name": "tokenizer_processor",
+      "config": {
+        "max_length": 48,
+        "task_key": "task",
+        "padding_side": "right",
+        "padding": "max_length",
+        "truncation": true,
+        "tokenizer_name": "/home/charlotte/folding_clothes/lerobot_dataset_right_arm/lerobot_dataset_right_arm_output3/checkpoints/last/pretrained_model/tokenizer"
+      },
+      "artifacts": {
+        "tokenizer_name": "/home/charlotte/folding_clothes/lerobot_dataset_right_arm/lerobot_dataset_right_arm_output3/checkpoints/last/pretrained_model/tokenizer"
+      }
+    , -->

@@ -20,6 +20,7 @@ import torch
 import torchvision.transforms.functional as TF
 import numpy as np
 import json
+import shutil
 import tempfile
 import time
 from importlib import metadata
@@ -32,7 +33,7 @@ from PIL import Image
 
 from cv_bridge import CvBridge
 from sensor_msgs.msg import Image as RosImage
-from lerobot.policies.smolvla.configuration_smolvla import SmolVLAConfig
+from lerobot.configs.policies import PreTrainedConfig
 
 from vla_publisher.chunk_logger import ChunkLogger
 
@@ -189,15 +190,16 @@ class VLAWrapper(Node):
             )
 
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.model_id = "/home/charlotte/folding_clothes/lerobot_dataset_mouse/lerobot_dataset_mouse_output/lerobot_dataset_mouse_output/checkpoints/last/pretrained_model"
+        self.model_id = "/home/charlotte/folding_clothes/lerobot_dataset_right_arm/lerobot_dataset_right_arm_output3/checkpoints/last/pretrained_model"
         config_path = Path(self.model_id) / "config.json"
         with config_path.open() as config_file:
             policy_config = json.load(config_file)
+        policy_config.pop("pretrained_revision", None)
         policy_config.pop("dtype", None)
         policy_config.pop("optimizer_fused", None)
         with tempfile.TemporaryDirectory() as config_dir:
             Path(config_dir, "config.json").write_text(json.dumps(policy_config))
-            config = SmolVLAConfig.from_pretrained(
+            config = PreTrainedConfig.from_pretrained(
                 config_dir,
                 cli_overrides=["--device", str(self.device)],
             )
@@ -211,7 +213,27 @@ class VLAWrapper(Node):
         preprocessor_overrides = {"device_processor": {"device": str(self.device)}}
         local_tokenizer = Path(self.model_id) / "tokenizer"
         if local_tokenizer.is_dir():
-            tokenizer_name = str(local_tokenizer)
+            tokenizer_config_path = local_tokenizer / "tokenizer_config.json"
+            with tokenizer_config_path.open() as tokenizer_config_file:
+                tokenizer_config = json.load(tokenizer_config_file)
+
+            if tokenizer_config.get("tokenizer_class") == "TokenizersBackend":
+                self._tokenizer_tempdir = tempfile.TemporaryDirectory(prefix="lerobot-tokenizer-")
+                compatible_tokenizer = Path(self._tokenizer_tempdir.name)
+                shutil.copy2(local_tokenizer / "tokenizer.json", compatible_tokenizer)
+                chat_template = local_tokenizer / "chat_template.jinja"
+                if chat_template.is_file():
+                    shutil.copy2(chat_template, compatible_tokenizer)
+                tokenizer_config["tokenizer_class"] = "PreTrainedTokenizerFast"
+                tokenizer_config["extra_special_tokens"] = tokenizer_config.pop(
+                    "model_specific_special_tokens", {}
+                )
+                (compatible_tokenizer / "tokenizer_config.json").write_text(
+                    json.dumps(tokenizer_config)
+                )
+                tokenizer_name = str(compatible_tokenizer)
+            else:
+                tokenizer_name = str(local_tokenizer)
         else:
             tokenizer_name = self.policy.config.vlm_model_name
         preprocessor_overrides["tokenizer_processor"] = {"tokenizer_name": tokenizer_name}
