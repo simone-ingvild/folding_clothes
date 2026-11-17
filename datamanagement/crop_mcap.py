@@ -51,12 +51,16 @@ def find_start_end_times(input_file, threshold=0.01):
 
 
 
-def crop_mcap(input_file, output_file):
+def crop_mcap(input_file, output_file, compress=False):
     start_time, end_time = find_start_end_times(input_file)
 
     if start_time is None:
         print("No movement detected. Output not created.")
         return
+
+    if compress:  # color -> JPEG q95, depth -> lossless PNG (see shrink_mcap.py)
+        from shrink_mcap import CI, CI_DEF, compress as compress_image
+    is_image = lambda name: compress and name == "sensor_msgs/msg/Image"
 
     with open(input_file, "rb") as source, open(output_file, "wb") as target:
         reader = make_reader(source)
@@ -73,9 +77,9 @@ def crop_mcap(input_file, output_file):
 
         for schema in summary.schemas.values():
             schema_map[schema.id] = writer.register_schema(
-                name=schema.name,
+                name=CI if is_image(schema.name) else schema.name,
                 encoding=schema.encoding,
-                data=schema.data,
+                data=CI_DEF if is_image(schema.name) else schema.data,
             )
 
         for channel in summary.channels.values():
@@ -95,7 +99,7 @@ def crop_mcap(input_file, output_file):
                     channel_id=channel_map[channel.id],
                     log_time=message.log_time,
                     publish_time=message.publish_time,
-                    data=message.data,
+                    data=compress_image(message.data) if is_image(schema.name) else message.data,
                     sequence=message.sequence,
                 )
 
@@ -120,6 +124,10 @@ if __name__ == "__main__":
         nargs="?",
         help="Where to write cropped files (default: <input_folder>/cropped).",
     )
+    parser.add_argument(
+        "--compress", action="store_true",
+        help="Also store color as JPEG (q95) and depth as lossless PNG (~3x smaller).",
+    )
     args = parser.parse_args()
 
     input_folder = Path(args.input_folder)
@@ -142,4 +150,4 @@ if __name__ == "__main__":
         output_file.parent.mkdir(parents=True, exist_ok=True)
 
         print(f"Cropping {input_file}")
-        crop_mcap(str(input_file), str(output_file))
+        crop_mcap(str(input_file), str(output_file), compress=args.compress)
