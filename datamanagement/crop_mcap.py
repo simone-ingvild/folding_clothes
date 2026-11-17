@@ -1,3 +1,4 @@
+# python datamanagement/crop_mcap.py dataset episodes_cropped --compress
 import mcap as mcap
 
 from mcap_ros2.reader import read_ros2_messages
