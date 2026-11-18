@@ -100,6 +100,8 @@ ros2 run robot_integration robot_teleop_node --ros-args -p robot_ip:=192.168.1.1
 ### Ros bag
 ```bash
 ros2 bag record -o episodes/shirt_001_arm_r --topics /camera/camera/color/image_raw /joint_states /gripper_state /camera/camera/depth/image_rect_raw
+ros2 bag record -o episodes/shirt_foam_fold_r_023 --topics /camera/camera/color/image_raw /joint_states /gripper_state /camera/camera/depth/image_rect_raw
+
 ```
 
 # Dataprocessereing

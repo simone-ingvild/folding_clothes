@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-# Køres sådan her (fra /work). Ctrl+C stopper træningen, kopiér med Ctrl+Shift+C:
+# Køres sådan her (fra /work). Ctrl+C stopper træningen, kopiér med Ctrl+Shift+C: ændre num_processes hvis der bruges et andet antal GPU'er
 #   cd /work && accelerate launch --multi_gpu --num_processes=2 --num_machines=1 --mixed_precision=bf16 --dynamo_backend=no WRNF/dataset_train.py 2>&1 | tee WRNF/train.log
 # code from https://huggingface.co/docs/lerobot/main/en/il_robots
 import argparse
@@ -76,10 +76,10 @@ sys.argv = [
     "train.py",
     "--policy.path=lerobot/smolvla_base",
     "--dataset.repo_id=favn/folding_shirts",
-    "--dataset.root=WRNF/lerobot_dataset_right_arm",
+    "--dataset.root=WRNF/lerobot_dataset_foam",
     "--batch_size=64",
     "--steps=20000",
-    "--output_dir=WRNF/lerobot_dataset_right_arm_C_output",
+    "--output_dir=WRNF/lerobot_dataset_foam_model",
     "--log_freq=200",
     "--save_freq=1000",
     "--dataset.eval_split=0.05",  # hold out the last 5% of each task's episodes for validation
@@ -296,9 +296,7 @@ class _LoggingWithEvalCapture:
     def info(self, msg, *args, **kwargs):
         kwargs.setdefault("stacklevel", 2)  # keep lerobot's file:line in the log
         logging.info(msg, *args, **kwargs)
-        # Only plain strings: lerobot also logs the MetricsTracker object, and calling str()
-        # on it again would run _record_training_metrics a second time (duplicate CSV rows).
-        match = _EVAL_LOSS_PATTERN.search(msg) if isinstance(msg, str) else None
+        match = _EVAL_LOSS_PATTERN.search(str(msg))
         if match and _IS_MAIN_PROCESS:
             global _LATEST_EVAL
             _LATEST_EVAL = (int(match.group(1)), float(match.group(2)))

@@ -53,12 +53,14 @@ lerobot_dataset/
 lerobot_dataset_aug/
 lerobot_dataset_mouse/
 lerobot_dataset_right_arm/
+Models/
 tshirt_dataset/
 empty_surface_reference/
 depth_analysis/
 test_frames/
 episodes/
 episodes_cropped/
+episodes_right_sleeve/
 
 # Local IDE and OS files
 .vscode/
