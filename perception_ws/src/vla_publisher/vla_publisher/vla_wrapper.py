@@ -46,9 +46,9 @@ DEPTH_MAX_MM = 1400
 
 MAX_STEPS = 12 * 30  # 30 s at 12 Hz
 
-# Chunking: modellen planlægger 50 steps frem fra én observation.
+# Chunking: modellen planlægger 20 steps frem fra én observation.
 # Vi sender hele chunken som én trajectory og venter til robotten er færdig.
-STEPS_PER_CHUNK = 50        # hvor mange af modellens actions vi kører før næste observation
+STEPS_PER_CHUNK = 30        # hvor mange af modellens actions vi kører før næste observation
 SECONDS_PER_STEP = 1 / 12   # datasættet er samplet med 12 fps
 SLOWDOWN = 1.0              # 1.0 = samme fart som demoerne, 2.0 = halv fart
 MAX_START_JUMP_RAD = 0.3    # afvis chunken hvis første punkt er længere væk end dette
@@ -67,6 +67,7 @@ JOINT_NAMES = [
 GRIPPER_OPEN_MM = 37.0
 GRIPPER_CLOSED_MM = 6.0
 GRIPPER_THRESHOLD_MM = (GRIPPER_OPEN_MM + GRIPPER_CLOSED_MM) / 2
+RESET_ON_GRIP_CHANGE = True  # True = nulstil policy efter hvert griber-skift fra modellen (åbn eller luk)
 
 # Python 3.14 patch til draccus / argparse
 def _clean_type_kwargs(kwargs):
@@ -383,6 +384,7 @@ class VLAWrapper(Node):
     def grip_done(self, future):
         self.robot_ready = True
         self.run_log.event('grip_done')
+        if RESET_ON_GRIP_CHANGE: self.policy.reset()
 
     def vla_update_callback(self):
         def convert_image_to_tensor(image_msg):
