@@ -152,7 +152,6 @@ if __name__ == "__main__":
     cropped = set(cropped_log.read_text().splitlines()) if cropped_log.exists() else set()
 
     for input_file in input_files:
-        # Mirror the input folder structure inside the output folder.
         relative = input_file.relative_to(input_folder)
         output_file = output_folder / relative
         output_file.parent.mkdir(parents=True, exist_ok=True)
