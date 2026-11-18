@@ -59,6 +59,7 @@ depth_analysis/
 test_frames/
 episodes/
 episodes_cropped/
+episodes_right_sleeve/
 
 # Local IDE and OS files
 .vscode/

@@ -190,7 +190,7 @@ class VLAWrapper(Node):
             )
 
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.model_id = "/home/charlotte/folding_clothes/lerobot_dataset_right_arm/lerobot_dataset_right_arm_output3/checkpoints/last/pretrained_model"
+        self.model_id = "/home/charlotte/folding_clothes/lerobot_dataset_right_arm/lerobot_dataset_right_arm_only_alpha_model/checkpoints/014000/pretrained_model"
         config_path = Path(self.model_id) / "config.json"
         with config_path.open() as config_file:
             policy_config = json.load(config_file)

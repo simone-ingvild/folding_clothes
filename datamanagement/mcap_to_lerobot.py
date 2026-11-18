@@ -8,9 +8,9 @@ Forbedret version af dataset_from_mcap_faster.py med:
 """
 
 ### example of running this script:
-# python3 folding_clothes/datamanagement/mcap_to_lerobot.py \
-#     --input ~/folding_clothes/episodes_cropped \
-#     --output ~/folding_clothes/lerobot_dataset_mouse \
+# python3 WRNF/mcap_to_lerobot.py \
+#     --input WRNF/episodes_cropped \
+#     --output WRNF/lerobot_dataset_foam \
 #     --repo-id favn/folding_shirts \
 #     --fps 12 \
 #     --robot-type ur5 \
@@ -68,6 +68,8 @@ TASK_MAP = {
     "tur_l": "turn the shirt over",
     "fold_r": "fold the shirt right",
     "fold_l": "fold the shirt left",
+    "ufold_r": "unfold the shirt right",
+    "ufold_l": "unfold the shirt left",
 }
 
 def infer_task(episode_name: str) -> str:
@@ -80,7 +82,7 @@ def infer_task(episode_name: str) -> str:
 
     # Gå gennem kortet i længde‑nedadgående rækkefølge (mest specifik først)
     for suffix in sorted(TASK_MAP, key=len, reverse=True):
-        if base_name.endswith(suffix):
+        if base_name.__contains__(suffix):
             return TASK_MAP[suffix]
 # ── MCAP-hjælpefunktioner ───────────────────────────────────────
 
