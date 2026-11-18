@@ -57,7 +57,7 @@ def crop_mcap(input_file, output_file, compress=False):
 
     if start_time is None:
         print("No movement detected. Output not created.")
-        return
+        return False
 
     if compress:  # color -> JPEG q95, depth -> lossless PNG (see shrink_mcap.py)
         from shrink_mcap import CI, CI_DEF, compress as compress_image
@@ -108,6 +108,7 @@ def crop_mcap(input_file, output_file, compress=False):
 
     print(f"Movement window: {start_time} to {end_time}")
     print(f"Cropped MCAP saved to: {output_file}")
+    return True
 
 
 # Main function to execute the cropping
@@ -145,10 +146,22 @@ if __name__ == "__main__":
     if not input_files:
         print(f"No MCAP files found in {input_folder}")
 
+    # cropped.txt lists every cropped file.
+    output_folder.mkdir(parents=True, exist_ok=True)
+    cropped_log = output_folder / "cropped.txt"
+    cropped = set(cropped_log.read_text().splitlines()) if cropped_log.exists() else set()
+
     for input_file in input_files:
         # Mirror the input folder structure inside the output folder.
-        output_file = output_folder / input_file.relative_to(input_folder)
+        relative = input_file.relative_to(input_folder)
+        output_file = output_folder / relative
         output_file.parent.mkdir(parents=True, exist_ok=True)
 
+        if str(relative) in cropped:
+            print(f"Already cropped, skipping {input_file}")
+            continue
+
         print(f"Cropping {input_file}")
-        crop_mcap(str(input_file), str(output_file), compress=args.compress)
+        if crop_mcap(str(input_file), str(output_file), compress=args.compress):
+            with open(cropped_log, "a") as log:
+                log.write(f"{relative}\n")
