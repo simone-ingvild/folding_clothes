@@ -17,10 +17,12 @@ Forbedret version af dataset_from_mcap_faster.py med:
 #     --confirm-clean-output
 
 import argparse
+import io
 import json
 import sys
 from bisect import bisect_left
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 from PIL import Image
@@ -94,7 +96,18 @@ def messages(path, typestore, topics):
             if schema is None:
                 continue
             decoded = typestore.deserialize_cdr(msg.data, schema.name)
+            if schema.name == "sensor_msgs/msg/CompressedImage":  # fra shrink_mcap.py
+                decoded = uncompress(decoded)
             yield channel.topic, int(msg.log_time), decoded
+
+
+def uncompress(msg):
+    """CompressedImage (JPEG/PNG) -> objekt med samme felter som et rå sensor_msgs/Image."""
+    a = np.asarray(Image.open(io.BytesIO(msg.data.tobytes())))
+    h, w = a.shape[:2]
+    enc = "16UC1" if a.dtype == np.uint16 else "rgb8"
+    return SimpleNamespace(height=h, width=w, step=a.strides[0], encoding=enc,
+                           data=a.astype(a.dtype.newbyteorder("<")).tobytes())
 
 
 def decode_image(msg):
