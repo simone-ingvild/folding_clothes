@@ -190,10 +190,16 @@ source /opt/ros/lyrical/setup.bash
 source ~/ros2_ws/install/setup.bash
 source ~/ros2_ws/lpap_venv/bin/activate
 
-python3 robot_integration/robot_integration/camera/lpap_grasp_publisher.py
+python3 robot_integration/robot_integration/camera/lpap_grasp_publisher.py \
+  --ros-args \
+  -p table_depth_path:=/mnt/c/Users/simon/Documents/EIRT/folding_clothes/robot_integration/robot_integration/camera/stopping_test/physical_empty_table_depth.png \
+  -p max_rgb_depth_difference_sec:=1.0
 ```
 
 This performs garment segmentation, predicts a grasp pixel, and publishes the unfolding status.
+The physical empty-table depth reference is required for live stopping
+assessment. The one-second timestamp tolerance accommodates CPU inference
+latency; downstream latest-depth fallback remains disabled by default.
 
 **Terminal 3 — 3D Grasp-Point Pipeline**
 
@@ -219,6 +225,38 @@ ros2 topic echo /folding/grasp_point_camera
 ```
 
 The robot-frame topic `/folding/grasp_point` requires a valid TF2 transformation between the camera frame and `base_link`. Without that transformation, camera-frame publication can succeed while robot-frame publication remains unavailable.
+
+### Plan-only UR5e simulation
+
+The UR5e Gazebo/MoveIt simulation can validate transformed approach, grasp,
+lift, and place poses without executing a trajectory:
+
+```bash
+source /opt/ros/lyrical/setup.bash
+source ~/ros2_ws/install/setup.bash
+QT_ENABLE_HIGHDPI_SCALING=0 ros2 launch ur_simulation_gz ur_sim_moveit.launch.py ur_type:=ur5e
+```
+
+In another terminal, start the plan-only node:
+
+```bash
+source /opt/ros/lyrical/setup.bash
+source ~/ros2_ws/install/setup.bash
+source ~/ros2_ws/lpap_venv/bin/activate
+python3 scripts/moveit_plan_only.py
+```
+
+To replay the latest logged transformed plan without a camera or perception
+nodes, run this temporary publisher:
+
+```bash
+python3 scripts/replay_logged_plan.py
+```
+
+Success is reported separately for approach, grasp, lift, and place. The
+plan-only node never executes trajectories. The camera-to-robot transform
+remains provisional, so successful simulation planning does not authorize
+physical robot motion.
 
 ### Main ROS 2 Topics
 
@@ -255,6 +293,7 @@ These tests establish the operation of individual perception components under of
 - **Inference latency:** LPAP inference introduces processing delay, which must be considered before physical manipulation.
 - **System integration:** Perception, VLA, and robot-control components are not yet connected into a complete autonomous system.
 - **Validation:** Physical end-to-end unfolding and folding have not yet been demonstrated.
+- **Plan-only simulation:** Logged transformed approach, grasp, lift, and place poses have successfully planned in the UR5e simulation; no trajectory execution has been enabled.
 
 Offline-generated grasp coordinates must not be used directly for physical robot execution without validated camera calibration, coordinate transformations, and appropriate safety checks.
 

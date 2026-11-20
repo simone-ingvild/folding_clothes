@@ -1,0 +1,27 @@
+{
+  "frame_id": "camera_color_optical_frame",
+  "image_width": 640,
+  "image_height": 480,
+  "corners_px": {
+    "top_left": [
+      529,
+      81
+    ],
+    "top_right": [
+      528,
+      378
+    ],
+    "bottom_right": [
+      110,
+      410
+    ],
+    "bottom_left": [
+      110,
+      44
+    ]
+  },
+  "stamp": {
+    "sec": 1795165937,
+    "nanosec": 525348877
+  }
+}

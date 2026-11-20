@@ -22,9 +22,11 @@ class TestLPAPPublisherOffline(unittest.TestCase):
         self.node.yolo = MagicMock()
         self.node.table_depth = None
         self.node.latest_depth = None
+        self.node.max_rgb_depth_difference_sec = 1.0
         self.node.stop_condition = MagicMock()
         self.node.status_publisher = MagicMock()
         self.node.grasp_publisher = MagicMock()
+        self.node.place_publisher = MagicMock()
         self.node.show_debug_visualization = MagicMock()
 
         self.logger = MagicMock()
@@ -37,7 +39,12 @@ class TestLPAPPublisherOffline(unittest.TestCase):
         self.node.bridge.imgmsg_to_cv2.return_value = self.image
 
         stamp = SimpleNamespace(sec=10, nanosec=0)
-        self.msg = SimpleNamespace(header=SimpleNamespace(stamp=stamp))
+        self.msg = SimpleNamespace(
+            header=SimpleNamespace(
+                stamp=stamp,
+                frame_id="camera_color_optical_frame",
+            )
+        )
 
     def test_weighted_rgbd_selection(self):
         depth = np.full((480, 640), 800, dtype=np.uint16)

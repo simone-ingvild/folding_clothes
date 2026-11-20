@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import sys
 
@@ -26,6 +27,9 @@ CAMERA_DIR = Path(__file__).resolve().parent
 MODEL_DIR = CAMERA_DIR / "lpap_model"
 MODEL_PATH = MODEL_DIR / "flatten-LPAP.pth"
 YOLO_PATH = CAMERA_DIR / "best.pt"
+WORKSPACE_CORNERS_PATH = (
+    CAMERA_DIR.parents[2] / "calibration" / "workspace_corners.json"
+)
 
 sys.path.insert(0, str(MODEL_DIR))
 from reach_keypoints.src.model import KeypointsGauss
@@ -37,6 +41,46 @@ HEATMAP_THRESHOLD = 0.1
 MIN_PICK_EDGE_DISTANCE = 8
 PREFERRED_PICK_EDGE_DISTANCE = 24
 PICK_EDGE_SIGMA = 22
+
+def load_workspace_corners():
+    if not WORKSPACE_CORNERS_PATH.is_file():
+        raise FileNotFoundError(
+            "Workspace corner calibration is missing: "
+            f"{WORKSPACE_CORNERS_PATH}"
+        )
+
+    data = json.loads(
+        WORKSPACE_CORNERS_PATH.read_text(encoding="utf-8")
+    )
+    corners = data.get("corners_px")
+    if not isinstance(corners, dict):
+        raise ValueError("Workspace calibration has no corners_px object")
+
+    ordered_names = (
+        "top_left",
+        "top_right",
+        "bottom_right",
+        "bottom_left",
+    )
+    try:
+        values = [
+            [float(corners[name][0]), float(corners[name][1])]
+            for name in ordered_names
+        ]
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise ValueError(
+            "Workspace calibration corners are malformed"
+        ) from exc
+
+    result = np.asarray(values, dtype=np.float32)
+    if not np.isfinite(result).all():
+        raise ValueError("Workspace calibration contains non-finite corners")
+
+    return result
+
+
+CARDBOARD_CORNERS_PX = load_workspace_corners()
+CARDBOARD_MARGIN_FRACTION = 0.02
 DEVICE = torch.device("cpu")
 VISUALIZATION_WINDOW = "RealSense - LPAP Grasp Prediction"
 
@@ -209,6 +253,76 @@ def to_camera(pick_y, pick_x, crop, width, height):
     return u, v
 
 
+def calculate_outward_place_candidate(mask, pick_y, pick_x):
+    """Find a place candidate along the garment's outward direction."""
+    center = np.argwhere(mask).mean(axis=0)
+    direction = np.array([pick_y, pick_x], dtype=np.float64) - center
+    norm = np.linalg.norm(direction)
+
+    if norm <= 1e-6:
+        raise RuntimeError(
+            "Cannot determine outward direction from garment center"
+        )
+
+    direction /= norm
+    point = np.array([pick_y, pick_x], dtype=np.float64)
+    limits = []
+
+    for coordinate, component in zip(point, direction):
+        if component > 0:
+            limits.append((INPUT_SIZE - 1 - coordinate) / component)
+        elif component < 0:
+            limits.append(-coordinate / component)
+
+    positive_limits = [limit for limit in limits if limit > 0]
+    if not positive_limits:
+        raise RuntimeError(
+            "Outward direction does not intersect model bounds"
+        )
+
+    return np.clip(
+        point + direction * min(positive_limits),
+        0,
+        INPUT_SIZE - 1,
+    )
+
+
+def constrain_place_to_cardboard(point_x, point_y):
+    """Keep the place point inside the provisional cardboard boundary."""
+    rectangle = np.array(
+        [
+            [0.0, 0.0],
+            [1.0, 0.0],
+            [1.0, 1.0],
+            [0.0, 1.0],
+        ],
+        dtype=np.float32,
+    )
+    camera_to_cardboard = cv2.getPerspectiveTransform(
+        CARDBOARD_CORNERS_PX,
+        rectangle,
+    )
+    point = np.array([[[point_x, point_y]]], dtype=np.float32)
+    cardboard_point = cv2.perspectiveTransform(
+        point,
+        camera_to_cardboard,
+    )[0, 0]
+    constrained = np.clip(
+        cardboard_point,
+        CARDBOARD_MARGIN_FRACTION,
+        1.0 - CARDBOARD_MARGIN_FRACTION,
+    )
+    cardboard_to_camera = cv2.getPerspectiveTransform(
+        rectangle,
+        CARDBOARD_CORNERS_PX,
+    )
+    camera_point = cv2.perspectiveTransform(
+        np.array([[constrained]], dtype=np.float32),
+        cardboard_to_camera,
+    )[0, 0]
+    return int(round(camera_point[0])), int(round(camera_point[1]))
+
+
 class LPAPGraspPublisher(Node):
 
     def __init__(self):
@@ -229,6 +343,11 @@ class LPAPGraspPublisher(Node):
         self.status_publisher = self.create_publisher(
             String,
             "/folding/unfolding_status",
+            10,
+        )
+        self.place_publisher = self.create_publisher(
+            PointStamped,
+            "/folding/place_pixel",
             10,
         )
 
@@ -261,8 +380,17 @@ class LPAPGraspPublisher(Node):
         )
 
         self.latest_depth = None
-
-        self.table_depth_path = CAMERA_DIR / "stopping_test" / "13_empty_table_depth.png"
+        self.declare_parameter(
+            "table_depth_path",
+            str(CAMERA_DIR / "stopping_test" / "13_empty_table_depth.png"),
+        )
+        self.declare_parameter("max_rgb_depth_difference_sec", 1.0)
+        self.table_depth_path = Path(
+            str(self.get_parameter("table_depth_path").value)
+        ).expanduser()
+        self.max_rgb_depth_difference_sec = float(
+            self.get_parameter("max_rgb_depth_difference_sec").value
+        )
         self.table_depth = cv2.imread(
             str(self.table_depth_path),
             cv2.IMREAD_UNCHANGED,
@@ -376,6 +504,7 @@ class LPAPGraspPublisher(Node):
             return
 
         self.processing = True
+        depth_snapshot = self.latest_depth
 
         try:
             image = self.bridge.imgmsg_to_cv2(
@@ -402,9 +531,10 @@ class LPAPGraspPublisher(Node):
             # Experimental stopping assessment; informational only.
             status = "INVALID"
             grasp_depth = None
+            prediction_stamp = msg.header.stamp
 
-            if self.latest_depth is not None:
-                depth, depth_stamp = self.latest_depth
+            if depth_snapshot is not None:
+                depth, depth_stamp = depth_snapshot
 
                 rgb_time = (
                     msg.header.stamp.sec
@@ -416,10 +546,14 @@ class LPAPGraspPublisher(Node):
                 )
 
                 same_size = depth.shape == mask.shape
-                close_in_time = abs(rgb_time - depth_time) <= 0.15
+                close_in_time = (
+                    abs(rgb_time - depth_time)
+                    <= self.max_rgb_depth_difference_sec
+                )
 
                 if same_size and close_in_time:
                     grasp_depth = depth
+                    prediction_stamp = depth_stamp
 
                     if self.table_depth is not None and self.table_depth.shape == mask.shape:
                         contours, _ = cv2.findContours(
@@ -569,12 +703,44 @@ class LPAPGraspPublisher(Node):
             )
 
             grasp_msg = PointStamped()
-            grasp_msg.header = msg.header
+            grasp_msg.header.frame_id = msg.header.frame_id
+            grasp_msg.header.stamp = prediction_stamp
             grasp_msg.point.x = float(u)
             grasp_msg.point.y = float(v)
             grasp_msg.point.z = 0.0
 
             self.grasp_publisher.publish(grasp_msg)
+
+            if status != "STOP":
+                place_y, place_x = calculate_outward_place_candidate(
+                    input_mask,
+                    pick_y,
+                    pick_x,
+                )
+                place_x, place_y = to_camera(
+                    place_y,
+                    place_x,
+                    crop,
+                    width,
+                    height,
+                )
+                place_x, place_y = constrain_place_to_cardboard(
+                    place_x,
+                    place_y,
+                )
+
+                place_msg = PointStamped()
+                place_msg.header.frame_id = msg.header.frame_id
+                place_msg.header.stamp = prediction_stamp
+                place_msg.point.x = float(place_x)
+                place_msg.point.y = float(place_y)
+                place_msg.point.z = 0.0
+                self.place_publisher.publish(place_msg)
+
+                self.get_logger().info(
+                    f"Unfolding place pixel: ({place_x}, {place_y}) "
+                    "using workspace corner calibration"
+                )
 
             self.show_debug_visualization(image, mask, u, v)
 

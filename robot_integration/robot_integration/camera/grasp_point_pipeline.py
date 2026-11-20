@@ -29,17 +29,17 @@ class GraspPointPipeline(Node):
         # Latest grasp prediction
         self.pending_grasp = None
         self._camera_grasp_published = False
+        self._last_wait_log = {}
 
         # Camera calibration
         self.camera_info = None
-
-        # Maximum allowed timestamp difference: 100 ms
-        self.max_sync_difference_ns = 100_000_000
 
         # Configurable freshness limits
         self.declare_parameter("max_grasp_age_sec", 1.0)
         self.declare_parameter("max_depth_age_sec", 1.0)
         self.declare_parameter("depth_history_sec", 5.0)
+        self.declare_parameter("max_sync_difference_sec", 0.1)
+        self.declare_parameter("allow_latest_depth", False)
 
         self.max_grasp_age_sec = float(
             self.get_parameter("max_grasp_age_sec").value
@@ -50,16 +50,27 @@ class GraspPointPipeline(Node):
         self.depth_history_sec = float(
             self.get_parameter("depth_history_sec").value
         )
+        max_sync_difference_sec = float(
+            self.get_parameter("max_sync_difference_sec").value
+        )
+        self.allow_latest_depth = bool(
+            self.get_parameter("allow_latest_depth").value
+        )
 
         for name, value in (
             ("max_grasp_age_sec", self.max_grasp_age_sec),
             ("max_depth_age_sec", self.max_depth_age_sec),
             ("depth_history_sec", self.depth_history_sec),
+            ("max_sync_difference_sec", max_sync_difference_sec),
         ):
             if not math.isfinite(value) or value <= 0:
                 raise ValueError(
                     f"{name} must be finite and greater than zero"
                 )
+
+        self.max_sync_difference_ns = int(
+            max_sync_difference_sec * 1_000_000_000
+        )
 
         # Depth validation limits, in metres
         self.declare_parameter("min_depth_m", 0.1)
@@ -149,6 +160,12 @@ class GraspPointPipeline(Node):
             "camera calibration and TF2..."
         )
 
+    def log_waiting_reason(self, key, message):
+        now = time.monotonic()
+        if now - self._last_wait_log.get(key, 0.0) >= 2.0:
+            self.get_logger().warning(message)
+            self._last_wait_log[key] = now
+
     @staticmethod
     def stamp_to_ns(stamp):
         return (
@@ -184,6 +201,9 @@ class GraspPointPipeline(Node):
             "frame_id": msg.header.frame_id,
             "received_monotonic": time.monotonic(),
         }
+        self.get_logger().info(
+            f"Received grasp pixel: ({int(u)}, {int(v)})"
+        )
 
         self._camera_grasp_published = False
 
@@ -280,6 +300,10 @@ class GraspPointPipeline(Node):
             return
 
         if self.camera_info is None:
+            self.log_waiting_reason(
+                "camera_info",
+                "Waiting for camera calibration.",
+            )
             return
 
         # Match depth to the original RGB timestamp
@@ -288,7 +312,30 @@ class GraspPointPipeline(Node):
         )
 
         if depth_msg is None:
-            return
+            if not self.allow_latest_depth or not self.depth_buffer:
+                self.log_waiting_reason(
+                    "depth_match",
+                    "Waiting for a depth frame matching the grasp timestamp.",
+                )
+                return
+
+            latest = self.depth_buffer[-1]
+            latest_age = (
+                time.monotonic()
+                - latest["received_monotonic"]
+            )
+            if latest_age > self.max_depth_age_sec:
+                self.log_waiting_reason(
+                    "latest_depth",
+                    "Latest depth frame is too old for validation.",
+                )
+                return
+
+            depth_msg = latest["msg"]
+            self.get_logger().warning(
+                "Using latest depth for live validation; "
+                "this output is not robot-safe."
+            )
 
         u = grasp["u"]
         v = grasp["v"]

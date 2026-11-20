@@ -21,6 +21,7 @@ log/
 *.tif
 *.tiff
 *.webp
+!robot_integration/robot_integration/camera/stopping_test/physical_empty_table_depth.png
 
 # Model weights and experiment artifacts
 *.pt
