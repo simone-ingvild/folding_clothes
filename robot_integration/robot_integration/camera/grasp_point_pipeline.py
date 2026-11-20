@@ -226,6 +226,12 @@ class GraspPointPipeline(Node):
 
         self.discard_stale_depth()
 
+        self.log_waiting_reason(
+            "depth_diagnostic",
+            f"Depth received: stamp={stamp_ns / 1e9:.3f}, "
+            f"buffer_size={len(self.depth_buffer)}",
+        )
+
     def discard_stale_depth(self):
         now = time.monotonic()
 
@@ -270,6 +276,14 @@ class GraspPointPipeline(Node):
             closest["stamp_ns"]
             - grasp_stamp_ns
         )
+
+        self.log_waiting_reason(
+            "sync_diagnostic",
+            f"Grasp stamp={grasp_stamp_ns / 1e9:.3f}, "
+            f"closest depth={closest['stamp_ns'] / 1e9:.3f}, "
+            f"difference={difference / 1e9:.3f}s",
+        )
+
 
         if difference > self.max_sync_difference_ns:
             return None
