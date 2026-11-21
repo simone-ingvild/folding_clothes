@@ -1,11 +1,14 @@
+
 from pathlib import Path
-import time
 
 import rclpy
 from rclpy.node import Node
+
+from geometry_msgs.msg import PoseStamped
 from moveit_configs_utils import MoveItConfigsBuilder
 from moveit.planning import MoveItPy
 from moveit.core.robot_state import RobotState
+
 
 class URMoveItController(Node):
 
@@ -19,6 +22,7 @@ class URMoveItController(Node):
     ]
 
     MOVE_GROUP = "ur_manipulator"
+    END_EFFECTOR_LINK = "tool0"
 
     def __init__(self):
         super().__init__("ur_moveit_controller")
@@ -38,6 +42,7 @@ class URMoveItController(Node):
             )
             .to_moveit_configs()
         )
+
         moveit_parameters = moveit_config.to_dict()
         moveit_parameters["planning_pipelines.pipeline_names"] = ["ompl"]
         moveit_parameters["plan_request_params.planning_pipeline"] = "ompl"
@@ -62,6 +67,7 @@ class URMoveItController(Node):
         )
 
     def move_joints(self, positions):
+
         if len(positions) != len(self.JOINT_NAMES):
             raise ValueError(
                 "Expected six joint positions."
@@ -71,7 +77,6 @@ class URMoveItController(Node):
             "Planning movement to joint target."
         )
 
-        # Use the latest robot state as the planning start state.
         self.planning_component.set_start_state_to_current_state()
 
         target_state = RobotState(self.robot_model)
@@ -89,16 +94,50 @@ class URMoveItController(Node):
 
         if not plan_result:
             self.get_logger().error(
-                "MoveIt could not find a valid plan."
+                "MoveIt could not find a valid joint plan."
             )
             return False
 
+        return self._execute_trajectory(plan_result)
+
+    def move_to_pose(self, target: PoseStamped):
+
+        if not isinstance(target, PoseStamped):
+            raise TypeError(
+                "Target must be a geometry_msgs/PoseStamped."
+            )
+
+        if target.header.frame_id != "base_link":
+            raise ValueError(
+                "Expected target pose in the base_link frame."
+            )
+
         self.get_logger().info(
-            "Plan found. Executing."
+            "Planning movement to Cartesian pose."
         )
 
-        # Allow the controller action client to finish DDS discovery.
-        time.sleep(2.0)
+        self.planning_component.set_start_state_to_current_state()
+
+        self.planning_component.set_goal_state(
+            pose_stamped_msg=target,
+            pose_link=self.END_EFFECTOR_LINK,
+        )
+
+        plan_result = self.planning_component.plan()
+
+        if not plan_result:
+            self.get_logger().error(
+                "MoveIt could not find a valid Cartesian pose plan."
+            )
+            return False
+
+        return self._execute_trajectory(plan_result)
+
+    def _execute_trajectory(self, plan_result):
+
+        self.get_logger().info(
+            "Plan found. Executing trajectory."
+        )
 
         execution_status = self.moveit.execute(
             plan_result.trajectory,
@@ -110,5 +149,9 @@ class URMoveItController(Node):
                 f"Trajectory execution failed: {execution_status}"
             )
             return False
+
+        self.get_logger().info(
+            "Trajectory execution completed."
+        )
 
         return True

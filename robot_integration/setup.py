@@ -1,3 +1,4 @@
+
 from setuptools import setup, find_packages
 
 package_name = 'robot_integration'
@@ -29,7 +30,7 @@ setup(
             'moveit_test = robot_integration.robot.moveit_test:main',
             'moveit_controller = robot_integration.robot.moveit_controller:main',
             'grasp_point_pipeline = robot_integration.camera.grasp_point_pipeline:main',
+            'unfolding_controller = robot_integration.robot.unfolding_controller:main',
         ],
     },
-    
 )

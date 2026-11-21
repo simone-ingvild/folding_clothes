@@ -1,14 +1,13 @@
+
+import math
+import time
+
 import rclpy
 from onrobot_2fg7_interfaces.srv import Grip
+from onrobot_2fg7_interfaces.msg import Status
 
 
 class GripperController:
-    """
-    ROS 2 controller for the OnRobot 2FG7 gripper.
-
-    The gripper is controlled through the /grip ROS 2 service,
-    provided by the onrobot_2fg7 driver.
-    """
 
     OPEN_WIDTH_MM = 71.0
     CLOSE_WIDTH_MM = 34.0
@@ -22,6 +21,9 @@ class GripperController:
     MIN_SPEED = 1
     MAX_SPEED = 100
 
+    SERVICE_TIMEOUT = 5.0
+    STATUS_TIMEOUT = 5.0
+
     def __init__(self, node):
         self.node = node
 
@@ -30,23 +32,131 @@ class GripperController:
             '/grip'
         )
 
+        self.status = None
+        self.status_timestamp = None
+        self.status_count = 0
+
+        self.status_subscription = node.create_subscription(
+            Status,
+            '/onrobot_2fg7_status',
+            self.status_callback,
+            10
+        )
+
         self.node.get_logger().info(
             'Waiting for OnRobot 2FG7 grip service...'
         )
 
-        if not self.client.wait_for_service(timeout_sec=5.0):
+        if not self.client.wait_for_service(
+            timeout_sec=self.SERVICE_TIMEOUT
+        ):
             raise RuntimeError(
-                'OnRobot 2FG7 /grip service is not available.'
+                'OnRobot 2FG7 /grip service is unavailable.'
             )
 
         self.node.get_logger().info(
-            'OnRobot 2FG7 connected.'
+            'OnRobot 2FG7 grip service connected.'
         )
 
+    def status_callback(self, message):
+        self.status = message
+        self.status_timestamp = time.monotonic()
+        self.status_count += 1
+
+    def get_status(self):
+        if self.status is None:
+            return None
+
+        if (
+            time.monotonic() - self.status_timestamp
+            > self.STATUS_TIMEOUT
+        ):
+            return None
+
+        return self.status
+
+    def wait_for_status(self, timeout=STATUS_TIMEOUT):
+        start = time.monotonic()
+
+        while rclpy.ok():
+            if self.get_status() is not None:
+                return True
+
+            if time.monotonic() - start >= timeout:
+                raise TimeoutError(
+                    'No fresh OnRobot status message received.'
+                )
+
+            rclpy.spin_once(
+                self.node,
+                timeout_sec=0.1
+            )
+
+        return False
+
+    def wait_until_idle(self, timeout=15.0):
+        start = time.monotonic()
+
+        while rclpy.ok():
+            status = self.get_status()
+
+            if status is not None:
+                if status.error_linear_sensor:
+                    raise RuntimeError(
+                        'OnRobot linear sensor error.'
+                    )
+
+                if status.error_not_calibrated:
+                    raise RuntimeError(
+                        'OnRobot gripper is not calibrated.'
+                    )
+
+                if not status.busy:
+                    return True
+
+            if time.monotonic() - start >= timeout:
+                raise TimeoutError(
+                    'Gripper did not reach idle state.'
+                )
+
+            rclpy.spin_once(
+                self.node,
+                timeout_sec=0.1
+            )
+
+        return False
+
+    def wait_for_grip(self, timeout=5.0):
+        start = time.monotonic()
+
+        while rclpy.ok():
+            status = self.get_status()
+
+            if status is not None:
+                if status.error_linear_sensor:
+                    raise RuntimeError(
+                        'OnRobot linear sensor error.'
+                    )
+
+                if status.error_not_calibrated:
+                    raise RuntimeError(
+                        'OnRobot gripper is not calibrated.'
+                    )
+
+                if status.grip_detected and not status.busy:
+                    return True
+
+            if time.monotonic() - start >= timeout:
+                return False
+
+            rclpy.spin_once(
+                self.node,
+                timeout_sec=0.1
+            )
+
+        return False
+
     def open(self, speed=50):
-        """
-        Open the gripper to the configured open width.
-        """
         return self.set_width(
             self.OPEN_WIDTH_MM,
             force_n=50,
@@ -54,9 +164,6 @@ class GripperController:
         )
 
     def close(self, force_n=50, speed=50):
-        """
-        Close the gripper to the configured closed width.
-        """
         return self.set_width(
             self.CLOSE_WIDTH_MM,
             force_n=force_n,
@@ -64,14 +171,6 @@ class GripperController:
         )
 
     def grip(self, width_mm, force_n=50, speed=50):
-        """
-        Move the gripper to a specific width.
-
-        Parameters:
-            width_mm: Target gripper width in mm.
-            force_n: Gripping force in Newton.
-            speed: Gripper speed in percent.
-        """
         return self.set_width(
             width_mm,
             force_n=force_n,
@@ -79,9 +178,6 @@ class GripperController:
         )
 
     def set_width(self, width_mm, force_n=50, speed=50):
-        """
-        Send a width command to the OnRobot 2FG7.
-        """
 
         self._validate_width(width_mm)
         self._validate_force(force_n)
@@ -94,7 +190,7 @@ class GripperController:
         request.speed = int(speed)
 
         self.node.get_logger().info(
-            f'Gripper → '
+            f'Gripper command: '
             f'width={width_mm:.1f} mm, '
             f'force={force_n} N, '
             f'speed={speed}%'
@@ -102,7 +198,14 @@ class GripperController:
 
         future = self.client.call_async(request)
 
+        start = time.monotonic()
+
         while not future.done():
+            if time.monotonic() - start >= self.SERVICE_TIMEOUT:
+                raise TimeoutError(
+                    'OnRobot grip service timed out.'
+                )
+
             rclpy.spin_once(
                 self.node,
                 timeout_sec=0.1
@@ -110,44 +213,47 @@ class GripperController:
 
         if future.exception() is not None:
             raise RuntimeError(
-                f'Gripper command failed: '
-                f'{future.exception()}'
+                f'Gripper service failed: {future.exception()}'
             )
 
         response = future.result()
 
         self.node.get_logger().info(
-            f'Gripper command completed: {response}'
+            f'Gripper service returned status={response.status}. '
+            'This field is not interpreted as a success code.'
         )
 
         return response
 
     @classmethod
     def _validate_width(cls, width_mm):
-        if not cls.MIN_WIDTH_MM <= width_mm <= cls.MAX_WIDTH_MM:
+        if (
+            not math.isfinite(width_mm)
+            or not cls.MIN_WIDTH_MM <= width_mm <= cls.MAX_WIDTH_MM
+        ):
             raise ValueError(
                 f'Width must be between '
-                f'{cls.MIN_WIDTH_MM} and '
-                f'{cls.MAX_WIDTH_MM} mm. '
-                f'Got {width_mm} mm.'
+                f'{cls.MIN_WIDTH_MM} and {cls.MAX_WIDTH_MM} mm.'
             )
 
     @classmethod
     def _validate_force(cls, force_n):
-        if not cls.MIN_FORCE_N <= force_n <= cls.MAX_FORCE_N:
+        if (
+            not isinstance(force_n, int)
+            or not cls.MIN_FORCE_N <= force_n <= cls.MAX_FORCE_N
+        ):
             raise ValueError(
                 f'Force must be between '
-                f'{cls.MIN_FORCE_N} and '
-                f'{cls.MAX_FORCE_N} N. '
-                f'Got {force_n} N.'
+                f'{cls.MIN_FORCE_N} and {cls.MAX_FORCE_N} N.'
             )
 
     @classmethod
     def _validate_speed(cls, speed):
-        if not cls.MIN_SPEED <= speed <= cls.MAX_SPEED:
+        if (
+            not isinstance(speed, int)
+            or not cls.MIN_SPEED <= speed <= cls.MAX_SPEED
+        ):
             raise ValueError(
                 f'Speed must be between '
-                f'{cls.MIN_SPEED} and '
-                f'{cls.MAX_SPEED}%. '
-                f'Got {speed}%.'
+                f'{cls.MIN_SPEED} and {cls.MAX_SPEED}%.'
             )

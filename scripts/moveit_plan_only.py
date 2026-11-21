@@ -119,7 +119,15 @@ def save_trajectories(segments):
 
 class MoveItPlanOnly(Node):
     POSE_NAMES = ("approach", "grasp", "lift", "place")
-    PLAN_NAMES = ("approach", "grasp", "lift", "transit", "place")
+    PLAN_NAMES = (
+        "approach",
+        "grasp",
+        "lift",
+        "transit",
+        "place",
+        "release",
+        "retract",
+    )
 
     JOINT_NAMES = (
         "shoulder_pan_joint",
@@ -311,6 +319,13 @@ class MoveItPlanOnly(Node):
             poses["place"].pose.position.z,
         ) + 0.05
         poses["transit"] = transit_pose
+
+        release_pose = deepcopy(poses["place"])
+        release_pose.pose.position.z -= 0.05
+
+        poses["release"] = release_pose
+        poses["retract"] = deepcopy(poses["place"])
+
 
         self.get_logger().info(
             "Diagnostic elevated transit added before place: "
@@ -524,7 +539,7 @@ class MoveItPlanOnly(Node):
             )
 
         self.get_logger().info(
-            "SEQUENCE SUCCESS: All five trajectories "
+            "SEQUENCE SUCCESS: All seven trajectories "
             "were planned sequentially."
         )
 
