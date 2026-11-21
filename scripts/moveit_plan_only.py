@@ -1,5 +1,6 @@
 
 from pathlib import Path
+from copy import deepcopy
 
 import numpy as np
 import rclpy
@@ -11,8 +12,114 @@ from rclpy.node import Node
 from sensor_msgs.msg import JointState
 
 
+# Offline planning start-state selection.
+# "ready": validated reference configuration.
+# "current": latest configuration reported by /joint_states.
+START_STATE_MODE = "ready"
+
+READY_JOINTS = [
+    2.1431735921,   # shoulder_pan_joint
+    -1.9436178000,  # shoulder_lift_joint
+    -1.2947152957,  # elbow_joint
+    -1.5515387884,  # wrist_1_joint
+    1.5815560167,   # wrist_2_joint
+    -0.0695053128,  # wrist_3_joint
+]
+
+def save_trajectories(segments):
+    import csv
+
+    output_dir = (
+        Path(__file__).resolve().parents[1]
+        / "results"
+        / "unfolding_sequence"
+    )
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    output_file = output_dir / "combined_trajectory.csv"
+
+    joint_names = MoveItPlanOnly.JOINT_NAMES
+    rows = []
+    sequence_time_offset = 0.0
+
+    def extract_values(names, values):
+        if len(names) != len(values):
+            return None
+
+        mapping = dict(zip(names, values))
+
+        if not all(name in mapping for name in joint_names):
+            return None
+
+        return [float(mapping[name]) for name in joint_names]
+
+    def seconds(duration):
+        return duration.sec + duration.nanosec * 1e-9
+
+    for segment in segments:
+        name = segment["name"]
+        trajectory = segment["trajectory"]
+
+        if not trajectory.points:
+            raise ValueError(f"{name}: empty trajectory")
+
+        names = list(trajectory.joint_names)
+
+        first_time = seconds(
+            trajectory.points[0].time_from_start
+        )
+        last_time = seconds(
+            trajectory.points[-1].time_from_start
+        )
+
+        for index, point in enumerate(trajectory.points):
+            positions = extract_values(names, point.positions)
+            velocities = extract_values(names, point.velocities)
+            accelerations = extract_values(names, point.accelerations)
+
+            if positions is None:
+                raise ValueError(f"{name}: invalid joint positions")
+
+            local_time = seconds(point.time_from_start)
+
+            row = {
+                "segment": name,
+                "sample": index,
+                "segment_time_s": local_time,
+                "sequence_time_s": (
+                    sequence_time_offset + local_time - first_time
+                ),
+            }
+
+            for i, joint in enumerate(joint_names):
+                row[f"{joint}_position_rad"] = positions[i]
+                row[f"{joint}_position_deg"] = float(
+                    np.degrees(positions[i])
+                )
+                row[f"{joint}_velocity_rad_s"] = (
+                    velocities[i] if velocities is not None else ""
+                )
+                row[f"{joint}_acceleration_rad_s2"] = (
+                    accelerations[i] if accelerations is not None else ""
+                )
+
+            rows.append(row)
+
+        sequence_time_offset += last_time - first_time
+
+    if not rows:
+        raise ValueError("No trajectory samples to export")
+
+    with output_file.open("w", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=list(rows[0].keys()))
+        writer.writeheader()
+        writer.writerows(rows)
+
+    return output_file
+
 class MoveItPlanOnly(Node):
     POSE_NAMES = ("approach", "grasp", "lift", "place")
+    PLAN_NAMES = ("approach", "grasp", "lift", "transit", "place")
 
     JOINT_NAMES = (
         "shoulder_pan_joint",
@@ -196,31 +303,77 @@ class MoveItPlanOnly(Node):
             f"SEQUENCE STAMP: {sequence_stamp}"
         )
 
+        # Diagnostic: separate elevated horizontal transfer from descent.
+        # Keep the original incoming place pose unchanged.
+        transit_pose = deepcopy(poses["place"])
+        transit_pose.pose.position.z = max(
+            poses["lift"].pose.position.z,
+            poses["place"].pose.position.z,
+        ) + 0.05
+        poses["transit"] = transit_pose
+
+        self.get_logger().info(
+            "Diagnostic elevated transit added before place: "
+            f"({transit_pose.pose.position.x:.4f}, "
+            f"{transit_pose.pose.position.y:.4f}, "
+            f"{transit_pose.pose.position.z:.4f})"
+        )
+
+        planned_segments = []
         previous_end_state = None
         previous_end_positions = None
 
-        for index, name in enumerate(self.POSE_NAMES):
+        for index, name in enumerate(self.PLAN_NAMES):
             pose = poses[name]
 
             self.get_logger().info(
-                f"Planning stage {index + 1}/4: {name}"
+                f"Planning stage {index + 1}/{len(self.PLAN_NAMES)}: {name}"
             )
 
             self.log_target_pose(name, pose)
 
             try:
                 if previous_end_state is None:
-                    self.planning_component.set_start_state_to_current_state()
+                    if START_STATE_MODE == "ready":
+                        start_positions = READY_JOINTS
+                        start_source = "validated ready configuration"
 
-                    self.get_logger().info(
-                        "START SOURCE: current simulated robot state"
+                    elif START_STATE_MODE == "current":
+                        if self.latest_joint_positions is None:
+                            self.get_logger().error(
+                                "No joint states received. Cannot plan."
+                            )
+                            return
+
+                        start_positions = self.latest_joint_positions.copy()
+                        start_source = "latest /joint_states"
+
+                    else:
+                        self.get_logger().error(
+                            f"Unsupported START_STATE_MODE: {START_STATE_MODE}"
+                        )
+                        return
+
+                    start_state = RobotState(self.robot_model)
+
+                    start_state.set_joint_group_positions(
+                        "ur_manipulator",
+                        start_positions,
+                    )
+
+                    start_state.update()
+
+                    self.planning_component.set_start_state(
+                        robot_state=start_state
                     )
 
                     self.get_logger().info(
-                        "START JOINTS (latest /joint_states): "
-                        + self.format_joints(
-                            self.latest_joint_positions
-                        )
+                        f"START SOURCE: {start_source}"
+                    )
+
+                    self.get_logger().info(
+                        "START JOINTS: "
+                        + self.format_joints(start_positions)
                     )
 
                 else:
@@ -239,49 +392,14 @@ class MoveItPlanOnly(Node):
                         )
                     )
 
-                if name in ("approach", "grasp", "place"):
-                    if name == "approach":
-                        ik_joint_positions = np.array([
-                            0.1, -1.57, 0.0, -1.57, 0.0, 0.0
-                        ])
-                    elif name == "grasp":
-                        ik_joint_positions = np.array([
-                            -1.2594694892872496,
-                            -1.002914376386268,
-                            1.5889338431949838,
-                            -2.087180098142339,
-                            -1.583984380495484,
-                            -0.339449417310020
-                        ])
-                    else:
-                        ik_joint_positions = np.array([
-                            -1.029303936231819,
-                            -0.714538756084948,
-                            1.0852506528347283,
-                            -1.870701491742639,
-                            -1.5677638462933572,
-                            -0.1098506405722612
-                        ])
+                self.planning_component.set_goal_state(
+                    pose_stamped_msg=pose,
+                    pose_link="tool0",
+                )
 
-                    goal_state = RobotState(self.robot_model)
-                    goal_state.set_joint_group_positions(
-                        "ur_manipulator",
-                        ik_joint_positions,
-                    )
-                    goal_state.update()
-
-                    self.planning_component.set_goal_state(
-                        robot_state=goal_state,
-                    )
-
-                    self.get_logger().info(
-                        f"DIAGNOSTIC: Planning {name} using explicit joint goal"
-                    )
-                else:
-                    self.planning_component.set_goal_state(
-                        pose_stamped_msg=pose,
-                        pose_link="tool0",
-                    )
+                self.get_logger().info(
+                    f"Planning {name} using Cartesian pose target"
+                )
 
             except Exception as exc:
                 self.get_logger().error(
@@ -309,7 +427,7 @@ class MoveItPlanOnly(Node):
 
                 self.get_logger().error(
                     f"SEQUENCE FAILED at {name}. "
-                    f"Completed stages: {index}/4."
+                    f"Completed stages: {index}/{len(self.PLAN_NAMES)}."
                 )
                 return
 
@@ -387,6 +505,11 @@ class MoveItPlanOnly(Node):
             previous_end_state = next_start_state
             previous_end_positions = ordered_positions
 
+            planned_segments.append({
+                "name": name,
+                "trajectory": joint_trajectory,
+            })
+
             self.get_logger().info(
                 f"END JOINTS [{name}]: "
                 + self.format_joints(
@@ -401,9 +524,22 @@ class MoveItPlanOnly(Node):
             )
 
         self.get_logger().info(
-            "SEQUENCE SUCCESS: All four trajectories "
+            "SEQUENCE SUCCESS: All five trajectories "
             "were planned sequentially."
         )
+
+        try:
+            output_file = save_trajectories(planned_segments)
+
+            self.get_logger().info(
+                f"Saved {sum(len(s['trajectory'].points) for s in planned_segments)} "
+                f"trajectory samples to {output_file}"
+            )
+
+        except Exception as exc:
+            self.get_logger().error(
+                f"Trajectory export failed: {exc}"
+            )
 
         self.get_logger().info(
             "No trajectories were executed. "

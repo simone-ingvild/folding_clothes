@@ -1,3 +1,6 @@
+
+import time
+
 import rclpy
 from geometry_msgs.msg import PoseStamped
 from rclpy.node import Node
@@ -9,12 +12,19 @@ POSES = {
     "lift": (0.233, -0.607, 0.363),
     "place": (0.384, -0.706, 0.237),
 }
-ORIENTATION = (0.3196832355, -0.9468625389, -0.0348844660, 0.0060856778)
+
+ORIENTATION = (
+    0.3196832355,
+    -0.9468625389,
+    -0.0348844660,
+    0.0060856778,
+)
 
 
 class LoggedPlanReplayer(Node):
     def __init__(self):
         super().__init__("logged_plan_replayer")
+
         self.pose_publishers = {
             name: self.create_publisher(
                 PoseStamped,
@@ -23,38 +33,106 @@ class LoggedPlanReplayer(Node):
             )
             for name in POSES
         }
-        self.timer = self.create_timer(1.0, self.publish_plan)
-        self.published = False
+
+        self.get_logger().info(
+            "Logged plan replayer initialized."
+        )
+
+    def wait_for_subscribers(self, timeout=15.0):
+        self.get_logger().info(
+            "Waiting for MoveIt planner subscriptions..."
+        )
+
+        start_time = time.monotonic()
+
+        while rclpy.ok():
+            missing = [
+                name
+                for name, publisher in self.pose_publishers.items()
+                if publisher.get_subscription_count() == 0
+            ]
+
+            if not missing:
+                self.get_logger().info(
+                    "All four planner subscriptions discovered."
+                )
+                return True
+
+            if time.monotonic() - start_time >= timeout:
+                self.get_logger().error(
+                    "Timed out waiting for subscribers: "
+                    + ", ".join(missing)
+                )
+                return False
+
+            rclpy.spin_once(self, timeout_sec=0.1)
+
+        return False
 
     def publish_plan(self):
-        if self.published:
-            return
-
         stamp = self.get_clock().now().to_msg()
+
         for name, position in POSES.items():
             message = PoseStamped()
+
             message.header.stamp = stamp
             message.header.frame_id = "base_link"
+
             message.pose.position.x = position[0]
             message.pose.position.y = position[1]
             message.pose.position.z = position[2]
+
             (
                 message.pose.orientation.x,
                 message.pose.orientation.y,
                 message.pose.orientation.z,
                 message.pose.orientation.w,
             ) = ORIENTATION
+
             self.pose_publishers[name].publish(message)
 
-        self.get_logger().info("Published logged approach, grasp, lift, and place poses.")
-        self.published = True
+            self.get_logger().info(
+                f"Published {name} pose."
+            )
+
+        self.get_logger().info(
+            "Published logged approach, grasp, lift, "
+            "and place poses."
+        )
+
+    def wait_for_delivery(self, duration=2.0):
+        self.get_logger().info(
+            "Keeping publishers active for message delivery..."
+        )
+
+        end_time = time.monotonic() + duration
+
+        while rclpy.ok() and time.monotonic() < end_time:
+            rclpy.spin_once(self, timeout_sec=0.1)
+
+        self.get_logger().info(
+            "Replay completed."
+        )
 
 
 def main():
     rclpy.init()
+
     node = LoggedPlanReplayer()
+
     try:
-        rclpy.spin_once(node, timeout_sec=2.0)
+        if node.wait_for_subscribers():
+            node.publish_plan()
+            node.wait_for_delivery()
+        else:
+            node.get_logger().error(
+                "Replay aborted because planner "
+                "subscriptions were not available."
+            )
+
+    except KeyboardInterrupt:
+        pass
+
     finally:
         node.destroy_node()
         rclpy.shutdown()
