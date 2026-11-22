@@ -1,4 +1,4 @@
-
+import argparse
 import time
 
 import rclpy
@@ -116,6 +116,32 @@ class LoggedPlanReplayer(Node):
 
 
 def main():
+    parser = argparse.ArgumentParser(
+        description="Replay offline unfolding poses with optional XY offsets."
+    )
+
+    parser.add_argument("--grasp-dx", type=float, default=0.0)
+    parser.add_argument("--grasp-dy", type=float, default=0.0)
+    parser.add_argument("--place-dx", type=float, default=0.0)
+    parser.add_argument("--place-dy", type=float, default=0.0)
+
+    args = parser.parse_args()
+
+    for name in ("approach", "grasp", "lift"):
+        x, y, z = POSES[name]
+        POSES[name] = (
+            x + args.grasp_dx,
+            y + args.grasp_dy,
+            z,
+        )
+
+    x, y, z = POSES["place"]
+    POSES["place"] = (
+        x + args.place_dx,
+        y + args.place_dy,
+        z,
+    )
+
     rclpy.init()
 
     node = LoggedPlanReplayer()

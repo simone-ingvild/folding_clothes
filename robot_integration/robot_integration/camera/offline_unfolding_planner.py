@@ -19,6 +19,8 @@ class OfflineUnfoldingPlanner(Node):
         self.declare_parameter("synthetic_base_z_m", 0.3)
         self.declare_parameter("approach_height_m", 0.05)
         self.declare_parameter("lift_height_m", 0.15)
+        # Preliminary tool0-to-fingertip offset along tool0 +Z.
+        self.declare_parameter("tool_offset_z_m", 0.1343)
         self.declare_parameter("max_point_pair_difference_sec", 1.0)
         self.declare_parameter("transform_path", "")
         self.declare_parameter("min_stable_samples", 3)
@@ -41,6 +43,9 @@ class OfflineUnfoldingPlanner(Node):
         )
         self.lift_height = float(
             self.get_parameter("lift_height_m").value
+        )
+        self.tool_offset_z = float(
+            self.get_parameter("tool_offset_z_m").value
         )
         self.max_point_pair_difference_sec = float(
             self.get_parameter("max_point_pair_difference_sec").value
@@ -72,6 +77,8 @@ class OfflineUnfoldingPlanner(Node):
             not all(math.isfinite(value) for value in self.base_translation)
             or not math.isfinite(self.approach_height)
             or not math.isfinite(self.lift_height)
+            or not math.isfinite(self.tool_offset_z)
+            or self.tool_offset_z <= 0.0
             or not math.isfinite(self.max_point_pair_difference_sec)
             or self.approach_height < 0.0
             or self.lift_height <= 0.0
@@ -301,7 +308,9 @@ class OfflineUnfoldingPlanner(Node):
             f"{approach.pose.position.y:.3f}, "
             f"{approach.pose.position.z:.3f}) -> "
             "grasp "
-            f"({grasp[0]:.3f}, {grasp[1]:.3f}, {grasp[2]:.3f}) -> "
+            f"({grasp_pose.pose.position.x:.3f}, "
+            f"{grasp_pose.pose.position.y:.3f}, "
+            f"{grasp_pose.pose.position.z:.3f}) -> "
             "lift "
             f"({lift.pose.position.x:.3f}, "
             f"{lift.pose.position.y:.3f}, "
@@ -371,7 +380,28 @@ class OfflineUnfoldingPlanner(Node):
             )
         return values
 
+    def _fingertip_to_tool0(self, x, y, z):
+        """Convert a fingertip target in base_link into a tool0 target.
+
+        Assumes the fingertip contact point lies on the positive tool0 Z-axis.
+        The offset is preliminary and must be validated before robot execution.
+        """
+        qx, qy, qz, qw = self.orientation
+        offset = self.tool_offset_z
+
+        # Positive Z-axis of tool0 expressed in base_link coordinates.
+        axis_x = 2.0 * (qx * qz + qw * qy)
+        axis_y = 2.0 * (qy * qz - qw * qx)
+        axis_z = 1.0 - 2.0 * (qx * qx + qy * qy)
+
+        return (
+            x - offset * axis_x,
+            y - offset * axis_y,
+            z - offset * axis_z,
+        )
+
     def _pose(self, stamp, x, y, z):
+        x, y, z = self._fingertip_to_tool0(x, y, z)
         pose = PoseStamped()
         pose.header.stamp = stamp
         pose.header.frame_id = "base_link"

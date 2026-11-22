@@ -31,6 +31,10 @@ setup(
             'moveit_controller = robot_integration.robot.moveit_controller:main',
             'grasp_point_pipeline = robot_integration.camera.grasp_point_pipeline:main',
             'unfolding_controller = robot_integration.robot.unfolding_controller:main',
+            'calibration_point_test = robot_integration.robot.calibration_point_test:main',
+            'offline_unfolding_planner = robot_integration.camera.offline_unfolding_planner:main',
+            'lpap_grasp_publisher = robot_integration.camera.lpap_grasp_publisher:main',
+            'camera_to_robot_tf = robot_integration.camera.camera_to_robot_tf_publisher:main',
         ],
     },
 )

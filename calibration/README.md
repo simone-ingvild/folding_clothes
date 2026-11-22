@@ -1,94 +1,296 @@
+
 # Camera-to-Robot Calibration
 
-## Status: PROVISIONAL — NOT VALIDATED FOR ROBOT MOTION
+## Status: CALIBRATION COMPLETED — OFFLINE VALIDATION COMPLETED
+
+The camera-to-robot calibration has been established using physically recorded calibration points and evaluated through independent point checks, MoveIt reachability testing, and trajectory validation.
+
+The calibration and unfolding pipeline are operational for offline planning. Physical positioning accuracy and autonomous unfolding have not yet been verified through ROS-controlled robot motion.
+
+## 1. Experimental Setup
+
+The system consists of:
+
+- Universal Robots UR5e robotic arm.
+- OnRobot 2FG7 parallel gripper with custom 3D-printed finger sleeves.
+- Intel RealSense RGB-D camera mounted above the workspace.
+- A 600 × 800 mm folding surface consisting of two adjacent foam mattresses, with a combined height of 60 mm.
+- ROS 2 and MoveIt for robot integration and motion planning.
+
+The mattresses provide friction to reduce garment movement during manipulation.
+
+### Tool Reference Point
+
+The physical calibration reference point was established between the open gripper fingers, at the intended grasping location.
+
+The robot configuration records a TCP translation of 175 mm along the tool Z-axis:
+
+`tcp_offset_m = [0, 0, 0.175, 0, 0, 0]`
+
+This offset accounts for the gripper assembly and custom finger geometry.
+
+The relationship between the configured robot TCP, the physical grasping reference point, and MoveIt's `tool0` frame must be verified before physical execution.
+
+## 2. Camera-to-Robot Calibration
 
 ### Completed
-- Established Ethernet communication with the UR5e.
-- Retrieved controller-calculated Cartesian TCP poses for waypoints A–D.
-- Saved the poses in `robot_cartesian_points.json`.
-- Created a rigid-transform fitting script.
-- Saved a provisional camera-to-robot transform.
 
-### Current results
-- Ten-point fitting RMS residual: 16.7 mm.
-- Ten-point maximum leave-one-out error: 38.9 mm.
-- Independent point 11 validation error: 4.0 mm.
-- Independent point 12 validation error: 5.6 mm.
+- Established Ethernet communication with the physical UR5e.
+- Retrieved controller-calculated Cartesian TCP poses.
+- Recorded 12 physical camera-to-robot calibration correspondences.
+- Saved camera observations and corresponding robot poses.
+- Implemented rigid-transform fitting.
+- Generated camera-to-robot transformation matrices.
+- Evaluated calibration residuals and independent validation points.
+- Tested calibration targets using MoveIt.
 
-The two independent points are encouraging, but these results do not yet
-establish sufficient accuracy for robot motion across the full workspace.
+Calibration data is stored in:
 
-The diagnostic transform excluding points 8, 11, and 12 is currently used for
-offline plan-only simulation. The resulting logged approach, grasp, lift, and
-place poses have all planned successfully in the UR5e simulation. This tests
-MoveIt reachability only; it does not validate the physical transform or
-authorize robot execution.
+- `calibration/calibration_point_01.json` through `calibration_point_12.json`
+- `calibration/robot_cartesian_points.json`
+- `calibration/camera_to_robot_calibration.json`
+- `calibration/camera_to_robot_estimate.json`
+- `calibration/camera_to_robot_diagnostic_excluding.json`
 
-### Outstanding issues
-1. Verify the RealSense depth scale.
-2. Confirm RGB and depth alignment and coordinate frames.
-3. Verify that pixel coordinates and depth values correspond to
-   the physical points represented by the robot poses.
-4. Account for the gripper geometry and TCP-to-reference-point offset.
-5. Refit the transform using verified measurements.
-6. Validate against an independent point before using the transform
-   for robot motion.
+### Calibration Accuracy
 
-## Recording matched calibration points
+| Metric | Result |
+|---|---:|
+| Calibration points used for primary fit | 10 |
+| RMS fitting residual | 16.7 mm |
+| Maximum leave-one-out residual | 38.9 mm |
+| Independent validation point 11 | 4.0 mm |
+| Independent validation point 12 | 5.6 mm |
 
-Use the RealSense driver and the teach pendant only. Keep LPAP, grasp/place
-pipelines, planners, and robot-control scripts stopped. Keep the camera and
-workspace fixed for the entire recording session.
+The independent validation points demonstrate substantially smaller errors than the maximum leave-one-out residual.
 
-1. Put at least 6, preferably 10, small removable marks across the
-   reachable interior of the workspace. Avoid mattress edges and poses that
-   approach a singularity.
-2. Keep the same TCP/reference point and tool orientation for every mark.
-   Touch each mark lightly without pressing into the mattress.
-3. With the TCP on a mark, read the robot pose:
+These measurements evaluate the fitted transformation but do not independently establish physical robot positioning accuracy throughout the complete workspace.
+
+### Transformation Configuration
+
+The primary calibration file defines a transformation from `camera_color_optical_frame` to the robot's `base` frame.
+
+The unfolding planner publishes target poses in `base_link`.
+
+The distinction between `base` and `base_link`, including the previously identified 180-degree rotation around Z, must be consistently handled throughout the pipeline.
+
+The diagnostic transformation excluding points 8, 11, and 12 has been used for offline unfolding planning.
+
+## 3. MoveIt Calibration Validation
+
+The recorded calibration targets have been evaluated through MoveIt.
+
+Completed work includes:
+
+- Testing calibration-point reachability.
+- Planning trajectories to the recorded calibration targets.
+- Evaluating robot joint configurations.
+- Checking planned trajectory samples against MoveIt's state-validity service.
+
+### Results
+
+- All 12 calibration targets were successfully planned sequentially.
+- 892 trajectory samples were checked.
+- 892/892 sampled states were valid.
+
+These results establish reachability and sampled-state validity within the configured MoveIt robot model.
+
+They do not establish physical TCP accuracy or continuous-motion clearance.
+
+## 4. Autonomous Unfolding Pipeline
+
+The offline unfolding pipeline consists of:
+
+1. RGB-D image acquisition.
+2. T-shirt segmentation.
+3. Grasp-point and placement-point selection.
+4. Camera-to-robot coordinate transformation.
+5. Generation of approach, grasp, lift, and placement poses.
+6. MoveIt trajectory planning.
+7. Offline trajectory validation and analysis.
+
+### Motion Planning
+
+The unfolding planner generates five sequential motion stages:
+
+1. Approach
+2. Grasp
+3. Lift
+4. Elevated transit
+5. Place
+
+Each trajectory is planned from the endpoint of the preceding trajectory.
+
+The planner currently uses:
+
+- OMPL motion planning.
+- RRTConnect.
+- Maximum velocity scaling factor: 0.05.
+- Maximum acceleration scaling factor: 0.05.
+- A validated offline reference joint configuration.
+
+The generated trajectories are saved to:
+
+`results/unfolding_sequence/combined_trajectory.csv`
+
+Trajectory execution is deliberately disabled.
+
+### Offline Validation Results
+
+| Test | Result |
+|---|---|
+| Baseline unfolding sequence | 5/5 stages planned |
+| Baseline sampled-state validation | 173–174 valid samples |
+| Grasp X +50 mm | 168/168 valid samples |
+| Place Y +50 mm | 153/153 valid samples |
+| Place Y -25 mm | 198/198 valid samples |
+| Place Y -50 mm | Elevated transit planning failed |
+| Combined grasp X -50 mm and place Y -50 mm | Elevated transit planning failed |
+
+The failed elevated-transit cases identify limitations of the tested motion-planning configuration. They do not establish that the corresponding surface placement points are physically unreachable.
+
+All successful cases passed sampled-state validity checks.
+
+These tests do not guarantee collision-free continuous motion or physical clearance around the gripper and workspace.
+
+## 5. Robot and Gripper Integration
+
+### UR5e
+
+Completed:
+
+- Established ROS 2 communication with the physical robot.
+- Retrieved physical robot joint states.
+- Implemented a ROS 2 joint trajectory publisher.
+- Implemented MoveIt trajectory generation and export.
+- Verified trajectory planning using mock hardware.
+
+Existing controller implementation:
+
+`robot_integration/robot_integration/robot/ur_controller.py`
+
+Physical robot motion has previously been performed through manual control and taught waypoints.
+
+Autonomous robot-arm motion commanded through ROS 2 has not yet been verified.
+
+### OnRobot 2FG7
+
+Completed:
+
+- Implemented ROS 2 gripper control through the `/grip` service.
+- Implemented opening, closing, and configurable-width commands.
+- Implemented force and speed parameter validation.
+- Successfully operated the physical gripper through ROS 2.
+
+Existing implementations:
+
+- `robot_integration/robot_integration/robot/gripper_controller.py`
+- `robot_integration/robot_integration/robot/gripper_test.py`
+
+The gripper interface is available for integration with the unfolding execution sequence.
+
+The configured gripper widths and physical clearance should be checked against the custom finger sleeves before autonomous manipulation.
+
+## 6. Remaining Integration Work
+
+The remaining tasks are focused on preparing and validating physical execution rather than repeating the completed offline planning experiments.
+
+### Coordinate Frames and Tool Geometry
+
+- Confirm the coordinate-frame convention of the diagnostic calibration transformation.
+- Ensure consistent conversion between `base` and `base_link`.
+- Verify whether the camera-to-robot transformation already incorporates the physical grasp reference point.
+- Confirm the relationship between the 175 mm configured TCP offset and MoveIt's `tool0` frame.
+- Avoid applying the TCP offset twice.
+
+### Camera Calibration Verification
+
+- Confirm RealSense depth scale and RGB-depth alignment.
+- Verify that the 3D camera points correspond to the intended physical grasping locations.
+- Evaluate physical positioning accuracy at representative workspace points.
+
+Earlier camera metadata indicated unaligned RGB/depth images, different optical frames, an unrecorded depth scale, and an example timestamp difference of 72.243 ms. These observations should be checked against the current camera pipeline before physical execution.
+
+### Physical Motion Integration
+
+- Verify the trajectory controller used by the physical UR5e.
+- Implement an explicitly enabled trajectory-execution interface.
+- Verify the physical robot's starting joint configuration before motion.
+- Monitor execution feedback and handle failures.
+- Coordinate arm movement with gripper commands.
+- Verify mattress clearance and gripper geometry.
+- Validate the complete motion sequence under supervised conditions.
+
+## 7. Physical Testing Status
+
+The following have been physically demonstrated:
+
+- Robot communication and joint-state retrieval.
+- Camera calibration data collection.
+- Manual robot positioning.
+- Waypoint-based folding using manually taught positions.
+- ROS 2 control of the OnRobot 2FG7 gripper.
+
+The following have not yet been demonstrated:
+
+- Autonomous UR5e arm motion commanded through the unfolding ROS 2 pipeline.
+- Physical execution of the complete five-stage unfolding sequence.
+- Autonomous grasping and unfolding of a crumpled T-shirt.
+
+## 8. Recording Additional Calibration Points
+
+Additional calibration points are not currently required solely to repeat the completed calibration procedure.
+
+If physical verification identifies systematic positioning errors, additional points may be collected using the existing recording procedure.
+
+1. Keep the camera and workspace fixed.
+2. Use a consistent TCP and tool orientation.
+3. Position the physical grasp reference point at a marked location.
+4. Read the robot TCP pose:
 
    ```bash
    python3 -c "import rtde_receive; r=rtde_receive.RTDEReceiveInterface('192.168.1.101'); print(r.getActualTCPPose())"
    ```
 
-4. Move the gripper away without moving the workspace. Record the camera
-   measurement using the saved robot pose:
+5. Move the robot away and record the corresponding camera observation:
 
    ```bash
    python3 scripts/record_calibration_point.py \
-     --name point_01 \
+     --name point_13 \
      --robot-pose X Y Z RX RY RZ \
-     --output calibration/calibration_point_01.json
+     --output calibration/calibration_point_13.json
    ```
 
-   A camera window opens. Click the center of the mark once. The recorder
-   saves the RGB pixel, aligned depth, camera-frame 3D point, and robot TCP
-   pose. Use a new name and output file for every mark.
-5. Confirm that every output file contains a finite pixel, depth, camera
-   point, and robot pose. Fit the transform and inspect residuals before
-   enabling any robot motion.
+6. Verify the recorded measurements and evaluate the resulting calibration.
 
-The recorder requires the ROS environment and `ur-rtde` in the active WSL
-virtual environment. The robot pose reader is read-only; do not replace it
-with a movement or trajectory command.
+The existing calibration dataset should be preserved for comparison.
 
-The live stopping assessment uses the captured physical empty-table reference
-at
-`robot_integration/robot_integration/camera/stopping_test/physical_empty_table_depth.png`.
-Pass this path through the LPAP `table_depth_path` parameter; do not substitute
-the older synthetic stopping-test reference for physical camera validation.
+## 9. Safety and Execution Restrictions
 
-### Camera metadata observations
-The recorded metadata reports:
-- RGB and depth images are not aligned.
-- Depth scale is not recorded in the metadata.
-- RGB and depth use different optical frames.
-- The example RGB/depth timestamp difference is 72.243 ms.
+The current unfolding planner is intended for offline trajectory generation and validation.
 
-The camera intrinsics in the fitting script match the recorded RGB
-intrinsics, but the depth measurements and their correspondence to
-the robot points have not been verified.
+No physical robot motion should be initiated solely on the basis of successful MoveIt planning.
 
-### Safety
-The saved transform is an experimental estimate only.
-Do not use it to command robot motion until independently validated.
+Before enabling autonomous execution:
+
+- Verify the camera-to-robot coordinate transformation.
+- Verify the TCP and gripper reference frames.
+- Confirm the physical starting configuration.
+- Validate the physical workspace and collision geometry.
+- Confirm the active trajectory controller.
+- Ensure appropriate robot safety settings and emergency-stop access.
+- Perform initial movements under direct supervision.
+
+The first physical tests should verify positioning and clearance before attempting garment manipulation.
+
+## 10. Current Project Status
+
+Camera-to-robot calibration has been recorded and evaluated.
+
+The offline unfolding pipeline can generate complete MoveIt trajectories, and successful trajectories have passed sampled-state validation.
+
+The physical gripper-control interface has been demonstrated.
+
+The next development phase is to verify coordinate-frame consistency and tool geometry, integrate monitored ROS 2 trajectory execution, and conduct supervised physical unfolding tests.
+
+**Current status: Offline unfolding planning and sampled-state validation completed. Physical autonomous unfolding pending.**

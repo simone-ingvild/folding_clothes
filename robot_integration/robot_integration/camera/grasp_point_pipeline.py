@@ -288,15 +288,8 @@ class GraspPointPipeline(Node):
         if difference > self.max_sync_difference_ns:
             return None
 
-        # Reject depth frames that are too old
-        receipt_age = (
-            time.monotonic()
-            - closest["received_monotonic"]
-        )
-
-        if receipt_age > self.max_depth_age_sec:
-            return None
-
+        # The depth frame must match the RGB frame used for LPAP.
+        # Its reception age does not invalidate the timestamp match.
         return closest["msg"]
 
     def process_grasp_point(self):
@@ -481,8 +474,11 @@ class GraspPointPipeline(Node):
                 transform,
             )
 
-        except TransformException:
-            # Keep prediction pending while waiting for TF2
+        except TransformException as exc:
+            self.log_waiting_reason(
+                "tf_error",
+                f"Waiting for TF2 transformation: {exc}",
+            )
             return
 
         except ValueError as exc:

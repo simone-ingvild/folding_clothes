@@ -20,6 +20,8 @@
   <depend>trajectory_msgs</depend>
   <depend>control_msgs</depend>
   <depend>geometry_msgs</depend>
+  <depend>tf2_ros</depend>
+  <depend>tf2_geometry_msgs</depend>
 
   <!-- OnRobot 2FG7 -->
   <depend>onrobot_2fg7_interfaces</depend>

@@ -1,4 +1,5 @@
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -15,7 +16,7 @@ from sensor_msgs.msg import Image
 from geometry_msgs.msg import PointStamped
 from cv_bridge import CvBridge
 from std_msgs.msg import String
-from unfolding_stop_condition import UnfoldingStopCondition
+from robot_integration.camera.unfolding_stop_condition import UnfoldingStopCondition
 from grasp_selection import (
     crop_depth,
     depth_scores,
@@ -85,11 +86,17 @@ DEVICE = torch.device("cpu")
 VISUALIZATION_WINDOW = "RealSense - LPAP Grasp Prediction"
 
 
-def detect_garment(yolo, image):
+def detect_garment(
+    yolo,
+    image,
+    min_confidence=0.60,
+    min_mask_area_fraction=0.01,
+    logger=None,
+):
     result = yolo.predict(
         source=image,
         imgsz=512,
-        conf=0.25,
+        conf=min_confidence,
         device="cpu",
         retina_masks=True,
         verbose=False,
@@ -100,21 +107,143 @@ def detect_garment(yolo, image):
         or result.boxes is None
         or len(result.boxes) == 0
     ):
+        if logger is not None:
+            logger.info(
+                "YOLO garment validation rejected frame: "
+                "no detections."
+            )
         return None
 
-    idx = int(result.boxes.conf.argmax().item())
-    mask = result.masks.data[idx].cpu().numpy()
-
     height, width = image.shape[:2]
-    if mask.shape != (height, width):
-        mask = cv2.resize(
-            mask,
-            (width, height),
-            interpolation=cv2.INTER_NEAREST,
+    image_area = height * width
+    minimum_mask_area = (
+        int(min_mask_area_fraction * image_area)
+    )
+
+    model_names = getattr(yolo, "names", None)
+    if model_names is None:
+        model_names = getattr(result, "names", None)
+
+    if isinstance(model_names, dict):
+        class_names = {
+            int(class_id): str(class_name)
+            for class_id, class_name in model_names.items()
+        }
+    elif isinstance(model_names, (list, tuple)):
+        class_names = {
+            class_id: str(class_name)
+            for class_id, class_name in enumerate(model_names)
+        }
+    else:
+        class_names = {}
+
+    def is_tshirt_class(class_id):
+        class_name = class_names.get(class_id)
+        if class_name is None:
+            return False
+        normalized = "".join(
+            character.lower()
+            for character in class_name
+            if character.isalnum()
+        )
+        return normalized in ("tshirt", "shirt")
+
+    if not class_names:
+        if logger is not None:
+            logger.warning(
+                "YOLO garment validation rejected model: "
+                "class names are unavailable."
+            )
+        return None
+
+    if len(class_names) == 1:
+        only_class_id = next(iter(class_names))
+        if not is_tshirt_class(only_class_id):
+            if logger is not None:
+                logger.warning(
+                    "YOLO garment validation rejected model: "
+                    f"single class "
+                    f"{class_names[only_class_id]!r} "
+                    "could not be verified as T-shirt."
+                )
+            return None
+
+    confidences = result.boxes.conf.cpu().numpy()
+    class_ids = (
+        result.boxes.cls.cpu().numpy()
+        if result.boxes.cls is not None
+        else None
+    )
+    masks = result.masks.data.cpu().numpy()
+
+    candidates = []
+    for index, confidence_tensor in enumerate(confidences):
+        confidence = float(confidence_tensor)
+        class_id = (
+            int(class_ids[index])
+            if class_ids is not None
+            else None
         )
 
-    mask = mask > 0.5
-    return mask if np.any(mask) else None
+        if class_id is None:
+            continue
+
+        if len(class_names) > 1 and not is_tshirt_class(
+            class_id
+        ):
+            continue
+
+        mask = masks[index]
+        if mask.shape != (height, width):
+            mask = cv2.resize(
+                mask,
+                (width, height),
+                interpolation=cv2.INTER_NEAREST,
+            )
+        mask = mask > 0.5
+        mask_area = int(np.count_nonzero(mask))
+
+        if (
+            confidence >= min_confidence
+            and mask_area >= minimum_mask_area
+            and mask_area > 0
+        ):
+            candidates.append(
+                (
+                    confidence,
+                    class_id,
+                    mask_area,
+                    mask,
+                )
+            )
+
+    if not candidates:
+        if logger is not None:
+            logger.info(
+                "YOLO garment validation rejected frame: "
+                f"no detection passed confidence >= "
+                f"{min_confidence:.2f}, mask area >= "
+                f"{min_mask_area_fraction:.1%}, and T-shirt "
+                "class checks."
+            )
+        return None
+
+    confidence, class_id, mask_area, mask = max(
+        candidates,
+        key=lambda candidate: candidate[0],
+    )
+    class_name = class_names.get(class_id, "unknown")
+
+    if logger is not None:
+        logger.info(
+            f"YOLO garment selected: class={class_name}, "
+            f"class_id={class_id}, "
+            f"confidence={confidence:.3f}, "
+            f"mask_area={mask_area}px "
+            f"({mask_area / image_area:.1%})."
+        )
+
+    return mask
 
 
 def crop_garment(image, mask):
@@ -336,6 +465,39 @@ class LPAPGraspPublisher(Node):
                 False,
             ).value
         )
+        self.declare_parameter(
+            "min_yolo_confidence",
+            0.60,
+        )
+        self.declare_parameter(
+            "min_mask_area_fraction",
+            0.01,
+        )
+        self.min_yolo_confidence = float(
+            self.get_parameter(
+                "min_yolo_confidence"
+            ).value
+        )
+        self.min_mask_area_fraction = float(
+            self.get_parameter(
+                "min_mask_area_fraction"
+            ).value
+        )
+        if (
+            not math.isfinite(self.min_yolo_confidence)
+            or not 0.0 <= self.min_yolo_confidence <= 1.0
+        ):
+            raise ValueError(
+                "min_yolo_confidence must be between 0 and 1."
+            )
+        if (
+            not math.isfinite(self.min_mask_area_fraction)
+            or not 0.0 < self.min_mask_area_fraction <= 1.0
+        ):
+            raise ValueError(
+                "min_mask_area_fraction must be greater than "
+                "0 and at most 1."
+            )
 
         # Experimental unfolding stopping condition.
         self.stop_condition = UnfoldingStopCondition()
@@ -461,8 +623,10 @@ class LPAPGraspPublisher(Node):
                     (0, 0, 255),
                     2,
                 )
-            cv2.imshow(VISUALIZATION_WINDOW, visualization)
-            cv2.waitKey(1)
+            cv2.imwrite(
+                "/mnt/c/Users/simon/Documents/EIRT/folding_clothes/lpap_debug.png",
+                visualization,
+            )
         except Exception as exc:
             self.get_logger().warning(
                 f"Visualization update failed: {exc}"
@@ -514,7 +678,15 @@ class LPAPGraspPublisher(Node):
 
             height, width = image.shape[:2]
 
-            mask = detect_garment(self.yolo, image)
+            mask = detect_garment(
+                self.yolo,
+                image,
+                min_confidence=self.min_yolo_confidence,
+                min_mask_area_fraction=(
+                    self.min_mask_area_fraction
+                ),
+                logger=self.get_logger(),
+            )
 
             if mask is None:
                 self.show_debug_visualization(image)

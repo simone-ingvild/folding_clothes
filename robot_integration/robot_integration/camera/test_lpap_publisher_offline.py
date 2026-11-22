@@ -27,6 +27,8 @@ class TestLPAPPublisherOffline(unittest.TestCase):
         self.node.status_publisher = MagicMock()
         self.node.grasp_publisher = MagicMock()
         self.node.place_publisher = MagicMock()
+        self.node.min_yolo_confidence = 0.60
+        self.node.min_mask_area_fraction = 0.01
         self.node.show_debug_visualization = MagicMock()
 
         self.logger = MagicMock()
