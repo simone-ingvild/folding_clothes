@@ -69,18 +69,4 @@ def generate_launch_description():
             arguments=['--ros-args', '-p', 'ip:=192.168.1.101']
         ),
 
-        # SpaceMouse teleop via the driver's twist_controller.
-        # Disable with: ros2 launch launch/launch.py teleop:=false
-        # Node(
-        #     package='robot_integration',
-        #     executable='robot_teleop_ros',
-        #     name='robot_teleop_ros',
-        #     output='screen',
-        #     condition=IfCondition(LaunchConfiguration('teleop')),
-        #     parameters=[{
-        #         'max_lin': 0.1,
-        #         'max_ang': 0.4,
-        #         'frame': 'base',
-        #     }],
-        # ),
     ])
