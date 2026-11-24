@@ -582,6 +582,11 @@ class VLAWrapper(Node):
         return point
 
     def publish_chunk(self, chunk):
+        if len(chunk) >= 2:  # anchor: fade out the gap between robot and chunk start over 8 steps
+            d = chunk[0, :6] - self.current_joint_angles() - (chunk[1, :6] - chunk[0, :6])
+            s = np.clip(np.arange(len(chunk)) / 8, 0, 1)
+            chunk = chunk.copy()
+            chunk[:, :6] -= (1 - (3 * s**2 - 2 * s**3))[:, None] * d
         trajectory = JointTrajectory()
         trajectory.joint_names = JOINT_NAMES
 
