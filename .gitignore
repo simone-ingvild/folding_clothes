@@ -61,7 +61,8 @@ test_frames/
 episodes/
 episodes_cropped/
 episodes_right_sleeve/
-folding_clothes/lerobot_dataset_right_arm_C_output
+lerobot_dataset_*_model/
+lerobot_dataset_*_output/
 
 # Local IDE and OS files
 .vscode/
