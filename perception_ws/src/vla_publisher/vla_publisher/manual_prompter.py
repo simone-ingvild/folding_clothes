@@ -1,30 +1,49 @@
+import ast
 import tkinter as tk
+from pathlib import Path
 from tkinter import ttk
 
 import rclpy
 from std_msgs.msg import String
 
-# Same task strings as datamanagement/mcap_to_lerobot.py TASK_MAP (the training prompts).
-PROMPTS = [
-    "pad the shirt flat",
-    "fold the right sleeve of the shirt",
-    "fold the left sleeve of the shirt",
-    "fold the right bottom corner of the shirt",
-    "fold the left bottom corner of the shirt",
-    "perform the right final fold of the shirt",
-    "perform the left final fold of the shirt",
-    "turn the shirt over",
-    "fold the shirt right",
-    "fold the shirt left",
-    "unfold the shirt right",
-    "unfold the shirt left",
-]
+# Prompterne læses fra TASK_MAP i datamanagement/mcap_to_lerobot.py (træningens prompts),
+# så nye tasks dukker op her automatisk. Filen parses i stedet for at importeres,
+# så prompteren ikke skal have lerobot/mcap/rosbags installeret.
+TASK_FILE = Path('datamanagement') / 'mcap_to_lerobot.py'
+
+
+def find_task_file(start=Path(__file__).resolve()):
+    """Går op fra denne fil (også fra perception_ws/install/...) til repo-roden."""
+    for folder in start.parents:
+        candidate = folder / TASK_FILE
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def load_prompts(task_file):
+    """Unikke værdier fra TASK_MAP, i samme rækkefølge som i filen."""
+    tree = ast.parse(Path(task_file).read_text())
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == 'TASK_MAP' for target in node.targets):
+            return list(dict.fromkeys(ast.literal_eval(node.value).values()))
+    raise ValueError(f'TASK_MAP ikke fundet i {task_file}')
 
 
 def main(args=None):
     rclpy.init(args=args)
     node = rclpy.create_node('manual_prompter')
     pub = node.create_publisher(String, '/vla_publisher/vla_string', 10)
+
+    # -p task_file:=/sti/til/mcap_to_lerobot.py hvis repoet ikke kan findes automatisk
+    task_file = node.declare_parameter('task_file', '').value or find_task_file()
+    PROMPTS = []
+    if task_file is None:
+        node.get_logger().error(f'Fandt ikke {TASK_FILE}; skriv prompten selv i feltet')
+    else:
+        PROMPTS = load_prompts(task_file)
+        node.get_logger().info(f'{len(PROMPTS)} prompts fra {task_file}')
 
     root = tk.Tk()
     root.title('Manual prompter')
