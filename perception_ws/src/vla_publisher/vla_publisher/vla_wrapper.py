@@ -42,6 +42,9 @@ from vla_publisher.chunk_logger import ChunkLogger
 # False = ingen filer, ingen ekstra subscriptions, robotten styres præcis som uden log.
 CHUNK_LOGGER = True
 
+# Checkpoint som wrapperen kører (pretrained_model-mappen fra træningen)
+MODEL = "/home/charlotte/folding_clothes/Models/lerobot_dataset_5x10_model/checkpoints/003000/pretrained_model"
+
 DEPTH_MIN_MM = 400
 DEPTH_MAX_MM = 1400
 
@@ -181,7 +184,6 @@ class VLAWrapper(Node):
         )
 
         self.grip_client = self.create_client(Grip, '/grip')
-        # /grip svarer før fingrene er færdige, så vi spørger griberen direkte om den stadig bevæger sig
         self.gripper_rpc = xmlrpc.client.ServerProxy('http://192.168.1.101:41414/')
 
         # Hastigheds-slideren på robotten i procent (kun til loggen)
@@ -194,7 +196,7 @@ class VLAWrapper(Node):
             )
 
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.model_id = "/home/charlotte/folding_clothes/Models/lerobot_dataset_5x10_model/checkpoints/003000/pretrained_model"
+        self.model_id = MODEL
         config_path = Path(self.model_id) / "config.json"
         with config_path.open() as config_file:
             policy_config = json.load(config_file)
