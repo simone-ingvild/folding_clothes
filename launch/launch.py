@@ -13,7 +13,6 @@ from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, Text
 
 def generate_launch_description():
     return LaunchDescription([
-        DeclareLaunchArgument('teleop', default_value='true'),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([
                 PathJoinSubstitution([
