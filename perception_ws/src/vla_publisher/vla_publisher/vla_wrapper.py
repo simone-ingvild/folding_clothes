@@ -23,6 +23,7 @@ import json
 import shutil
 import tempfile
 import time
+import xmlrpc.client
 from importlib import metadata
 from pathlib import Path
 
@@ -180,6 +181,8 @@ class VLAWrapper(Node):
         )
 
         self.grip_client = self.create_client(Grip, '/grip')
+        # /grip svarer før fingrene er færdige, så vi spørger griberen direkte om den stadig bevæger sig
+        self.gripper_rpc = xmlrpc.client.ServerProxy('http://192.168.1.101:41414/')
 
         # Hastigheds-slideren på robotten i procent (kun til loggen)
         if CHUNK_LOGGER:
@@ -427,6 +430,8 @@ class VLAWrapper(Node):
 
         if not self.robot_ready:
             return  # robotten kører stadig den forrige chunk
+        if self.gripper_rpc.twofg_get_all_variables(0)['busy']:
+            return  # griberen lukker/åbner stadig, armen venter
 
         obs = {'t_obs': time.monotonic(), 'obs_time': self.get_clock().now(), 'step_count': self.step_count}
 
