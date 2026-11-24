@@ -92,7 +92,11 @@ ros2 run robot_integration gripper_teleop
 ```
 ### Terminal 3 - Styr robot
 ```bash
-ros2 run robot_integration robot_teleop_node --ros-args -p robot_ip:=192.168.1.101   -p max_translation_speed:=0.02 -p max_rotation_speed:=0.15   -p max_displacement:=0.10 -p max_rotation_offset:=0.4
+ros2 run robot_integration robot_teleop_ros \
+    --ros-args \
+    -p max_lin:=0.1 \
+    -p max_ang:=0.4 \
+    -p frame:=base
 
 ```
 

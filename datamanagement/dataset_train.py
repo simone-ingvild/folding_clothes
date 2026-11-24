@@ -74,12 +74,13 @@ draccus.wrappers.suppressing_argparse.SuppressingArgumentParser.add_argument = _
 
 sys.argv = [
     "train.py",
-    "--policy.path=lerobot/smolvla_base",
+    "--policy.type=smolvla",
+    "--policy.pretrained_path=/work/WRNF/lerobot_dataset_right_arm_only_alpha_model/checkpoints/002000/pretrained_model",
     "--dataset.repo_id=favn/folding_shirts",
-    "--dataset.root=WRNF/lerobot_dataset_foam",
+    "--dataset.root=WRNF/lerobot_dataset_foam_v2",
     "--batch_size=64",
     "--steps=20000",
-    "--output_dir=WRNF/lerobot_dataset_foam_model",
+    "--output_dir=WRNF/lerobot_dataset_foam_v2_model",
     "--log_freq=200",
     "--save_freq=1000",
     "--dataset.eval_split=0.05",  # hold out the last 5% of each task's episodes for validation

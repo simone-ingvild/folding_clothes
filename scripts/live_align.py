@@ -24,7 +24,7 @@ rclpy.init()
 node = rclpy.create_node('live_align')
 node.create_subscription(Image, TOPIC, on_image, qos_profile_sensor_data)
 
-cv2.namedWindow(WIN)
+cv2.namedWindow(WIN, cv2.WINDOW_NORMAL)
 cv2.createTrackbar('onion %', WIN, 50, 100, lambda v: None)
 diff = False
 try:
