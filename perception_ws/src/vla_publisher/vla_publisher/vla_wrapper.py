@@ -314,21 +314,26 @@ class VLAWrapper(Node):
     def depth_image_callback(self, msg):
         self.current_depth_image = msg
 
-    def depth_to_rgb(self, depth_arr, header=None):
+    def depth_to_rgb(self, depth_arr):
+        # Returnerer et HxWx3 uint8 numpy-array (ingen cv_bridge: dens type-tabel
+        # mangler CV_8UC3 på nogle builds -> KeyError: 16)
         d = np.clip(depth_arr.astype(np.float32), DEPTH_MIN_MM, DEPTH_MAX_MM)
         d8 = ((d - DEPTH_MIN_MM) / (DEPTH_MAX_MM - DEPTH_MIN_MM) * 255).astype(np.uint8)
-        rgb = np.repeat(d8[:, :, None], 3, axis=2)
-        msg = self.bridge.cv2_to_imgmsg(rgb, encoding="rgb8")
-        if header is not None:
-            msg.header = header  # behold stamp/frame_id fra det originale depth-billede
-        return msg
+        return np.repeat(d8[:, :, None], 3, axis=2)
 
     def decode_depth(self, msg):
-        arr = self.bridge.imgmsg_to_cv2(msg, desired_encoding="passthrough")
-        if msg.encoding == "32FC1":       # nogle kameraer sender meter som float
-            arr = (np.nan_to_num(arr) * 1000.0).astype(np.uint16)
-        elif msg.encoding not in ("16UC1", "mono16"):
+        # Afkod direkte med numpy i stedet for cv_bridge (se depth_to_rgb)
+        if msg.encoding in ("16UC1", "mono16"):
+            dtype = np.uint16
+        elif msg.encoding == "32FC1":     # nogle kameraer sender meter som float
+            dtype = np.float32
+        else:
             raise ValueError(f"Uventet depth-encoding: {msg.encoding}")
+        dtype = np.dtype(dtype).newbyteorder('>' if msg.is_bigendian else '<')
+        row = np.frombuffer(msg.data, dtype=np.uint8).reshape(msg.height, msg.step)
+        arr = row[:, :msg.width * dtype.itemsize].copy().view(dtype).reshape(msg.height, msg.width)
+        if msg.encoding == "32FC1":
+            arr = (np.nan_to_num(arr) * 1000.0).astype(np.uint16)
         return arr
     
     def vla_callback(self, msg):
@@ -399,8 +404,7 @@ class VLAWrapper(Node):
         def depth_image_to_tensor(depth_msg):
             depth_image_decode = self.decode_depth(depth_msg)
             depth_image_rgb = self.depth_to_rgb(depth_image_decode)
-            
-            return convert_image_to_tensor(depth_image_rgb)
+            return TF.to_tensor(depth_image_rgb).to(self.device)
         if self.vla_string is None:
             return  # ingen opgave at køre
 
