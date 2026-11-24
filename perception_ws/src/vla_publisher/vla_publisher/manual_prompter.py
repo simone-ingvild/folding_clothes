@@ -1,41 +1,47 @@
-import cv2
+import tkinter as tk
+from tkinter import ttk
 
 import rclpy
-from rclpy.node import Node
-
 from std_msgs.msg import String
 
+# Same task strings as datamanagement/mcap_to_lerobot.py TASK_MAP (the training prompts).
+PROMPTS = [
+    "pad the shirt flat",
+    "fold the right sleeve of the shirt",
+    "fold the left sleeve of the shirt",
+    "fold the right bottom corner of the shirt",
+    "fold the left bottom corner of the shirt",
+    "perform the right final fold of the shirt",
+    "perform the left final fold of the shirt",
+    "turn the shirt over",
+    "fold the shirt right",
+    "fold the shirt left",
+    "unfold the shirt right",
+    "unfold the shirt left",
+]
 
-class ManualPrompter(Node):
 
-    def __init__(self):
-        super().__init__('manual_promter')
-
-        self.publisher_ = self.create_publisher(
-            String,
-            '/vla_publisher/vla_string',
-            10
-        )
-
-
-        
 def main(args=None):
     rclpy.init(args=args)
+    node = rclpy.create_node('manual_prompter')
+    pub = node.create_publisher(String, '/vla_publisher/vla_string', 10)
 
-    manual_prompter = ManualPrompter()
+    root = tk.Tk()
+    root.title('Manual prompter')
+    box = ttk.Combobox(root, values=PROMPTS, width=45)  # editable: pick or type
+    box.pack(side=tk.LEFT, padx=5, pady=5)
 
-    rclpy.spin_once(manual_prompter, timeout_sec=0.1)
+    def send(_=None):
+        text = box.get().strip()
+        if text:
+            pub.publish(String(data=text))
+            node.get_logger().info(f'Publishing: "{text}"')
 
-    while rclpy.ok():
-        user_input = input("Enter a message to publish (or 'exit' to quit): ")
-        if user_input.lower() == 'exit':
-            break
-        msg = String()
-        msg.data = user_input
-        manual_prompter.publisher_.publish(msg)
-        manual_prompter.get_logger().info(f'Publishing: "{msg.data}"')
+    box.bind('<Return>', send)
+    ttk.Button(root, text='Send', command=send).pack(side=tk.LEFT, padx=5, pady=5)
 
-    manual_prompter.destroy_node()
+    root.mainloop()
+    node.destroy_node()
     rclpy.shutdown()
 
 
