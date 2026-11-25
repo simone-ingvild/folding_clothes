@@ -12,6 +12,18 @@ TOPIC = '/camera/camera/color/image_raw'
 HERE = Path(__file__).parent
 
 name = sys.argv[1] if len(sys.argv) > 1 else 'start'
+poses_file = HERE / 'start_poses.json'
+poses = json.loads(poses_file.read_text()) if poses_file.exists() else {}
+img_file = HERE / 'start_images' / f'{name}.png'
+if name in poses or img_file.exists():
+    # Overwriting needs Enter three times; any other input aborts.
+    for prompt in (f"'{name}' already exists. Are you sure you want to overwrite?",
+                   'Absolutely sure?',
+                   'REALLY overwrite it?'):
+        if input(f'{prompt} [Enter = yes, anything else = stop] ') != '':
+            sys.exit('Stopped, nothing overwritten.')
+    print('Okay...')
+
 rclpy.init()
 node = rclpy.create_node('record_start')
 joints, imgs = {}, []
@@ -26,8 +38,6 @@ else:
              ('' if all(j in joints for j in JOINTS) else 'No /joint_states (UR driver running?)'))
 
 q = [joints[j] for j in JOINTS]
-poses_file = HERE / 'start_poses.json'
-poses = json.loads(poses_file.read_text()) if poses_file.exists() else {}
 poses[name] = q
 poses_file.write_text(json.dumps(poses, indent=2))
 
@@ -35,7 +45,7 @@ m = imgs[-1]
 img = np.ndarray((m.height, m.width, 3), np.uint8, m.data, strides=(m.step, 3, 1))
 img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR) if m.encoding == 'rgb8' else img.copy()
 (HERE / 'start_images').mkdir(exist_ok=True)
-cv2.imwrite(str(HERE / 'start_images' / f'{name}.png'), img)
+cv2.imwrite(str(img_file), img)
 print(f"Saved '{name}': pose {[round(v, 4) for v in q]} + image start_images/{name}.png")
 node.destroy_node()
 rclpy.shutdown()
