@@ -45,7 +45,7 @@ CHUNK_LOGGER = True
 DEPTH_MIN_MM = 400
 DEPTH_MAX_MM = 1400
 
-MAX_STEPS = 12 * 60  # 60 s at 12 Hz
+MAX_STEPS = 12 * 120  # 120 s at 12 Hz
 
 # Chunking: modellen planlægger 20 steps frem fra én observation.
 # Vi sender hele chunken som én trajectory og venter til robotten er færdig.
@@ -194,7 +194,7 @@ class VLAWrapper(Node):
             )
 
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.model_id = "/home/charlotte/folding_clothes/Models/lerobot_dataset_5x10_model/checkpoints/003000/pretrained_model"
+        self.model_id = "/home/charlotte/folding_clothes/Models/lerobot_dataset_5x10_model_allc_p/checkpoints/010000/pretrained_model"
         config_path = Path(self.model_id) / "config.json"
         with config_path.open() as config_file:
             policy_config = json.load(config_file)

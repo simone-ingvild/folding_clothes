@@ -90,7 +90,7 @@ Uden SpaceMouse (kun griber, tastatur):
 ```bash
 ros2 run robot_integration gripper_teleop
 ```
-### Terminal 3 - Styr robot
+### Terminal 3 - Styr robot med SpaceMouse
 ```bash
 ros2 run robot_integration robot_teleop_ros \
     --ros-args \
