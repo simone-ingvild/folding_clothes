@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 import sys
 
 import cv2
@@ -209,6 +210,39 @@ def to_camera(pick_y, pick_x, crop, width, height):
     return u, v
 
 
+def mask_measurements(mask, stamp):
+    """Hej pigerne! Vi laver kun minimale ingreb, dont worry. Shape measurements of the garment mask; depth fields are filled in later if valid."""
+    measurements = {
+        "stamp": stamp.sec + stamp.nanosec * 1e-9,
+        "garment": mask is not None,
+        "solidity": None,
+        "rectangularity": None,
+        "mask_area_px": None,
+        "height_spread_mm": None,
+        "median_height_mm": None,
+        "valid_depth": None,
+    }
+    if mask is None:
+        return measurements
+
+    contours, _ = cv2.findContours(
+        mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+    )
+    if not contours:
+        return measurements
+
+    contour = max(contours, key=cv2.contourArea)
+    area = cv2.contourArea(contour)
+    hull_area = cv2.contourArea(cv2.convexHull(contour))
+    (_, _), (w, h), _ = cv2.minAreaRect(contour)
+    measurements["mask_area_px"] = float(area)
+    if hull_area > 0:
+        measurements["solidity"] = float(area / hull_area)
+    if w * h > 0:
+        measurements["rectangularity"] = float(area / (w * h))
+    return measurements
+
+
 class LPAPGraspPublisher(Node):
 
     def __init__(self):
@@ -229,6 +263,13 @@ class LPAPGraspPublisher(Node):
         self.status_publisher = self.create_publisher(
             String,
             "/folding/unfolding_status",
+            10,
+        )
+
+        # Raw garment measurements (JSON) for other nodes, e.g. the fold stop check.
+        self.measurements_publisher = self.create_publisher(
+            String,
+            "/folding/garment_measurements",
             10,
         )
 
@@ -371,6 +412,9 @@ class LPAPGraspPublisher(Node):
                 f"Depth conversion failed: {exc}"
             )
 
+    def publish_measurements(self, measurements):
+        self.measurements_publisher.publish(String(data=json.dumps(measurements)))
+
     def image_callback(self, msg):
         if self.processing:
             return
@@ -387,7 +431,9 @@ class LPAPGraspPublisher(Node):
 
             mask = detect_garment(self.yolo, image)
 
+            measurements = mask_measurements(mask, msg.header.stamp)
             if mask is None:
+                self.publish_measurements(measurements)
                 self.show_debug_visualization(image)
                 self.stop_condition.reset()
                 status_msg = String()
@@ -475,6 +521,11 @@ class LPAPGraspPublisher(Node):
                                             plausible_values, [5, 95]
                                         )
                                         height_spread_mm = float(p95 - p5)
+                                        measurements["height_spread_mm"] = height_spread_mm
+                                        measurements["median_height_mm"] = float(
+                                            np.median(plausible_values)
+                                        )
+                                        measurements["valid_depth"] = valid_count / garment_pixels
 
                                         status = self.stop_condition.update(
                                             solidity,
@@ -513,6 +564,7 @@ class LPAPGraspPublisher(Node):
             status_msg = String()
             status_msg.data = status
             self.status_publisher.publish(status_msg)
+            self.publish_measurements(measurements)
 
             input_image, input_mask, crop = crop_garment(
                 image, mask

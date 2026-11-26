@@ -71,6 +71,8 @@ JOINT_NAMES = [
 GRIPPER_OPEN_MM = 37.0
 GRIPPER_CLOSED_MM = 6.0
 GRIPPER_THRESHOLD_MM = (GRIPPER_OPEN_MM + GRIPPER_CLOSED_MM) / 2
+# Kun hele folds stopper på /folding/fold_status (delopgaver som ærmer kan ligne et rektangel for tidligt)
+WHOLE_FOLD_PROMPTS = ("fold the shirt right", "fold the shirt left")
 RESET_ON_GRIP_CHANGE = True  # True = nulstil policy efter hvert griber-skift fra modellen (åbn eller luk)
 
 # Python 3.14 patch til draccus / argparse
@@ -173,6 +175,10 @@ class VLAWrapper(Node):
             self.shirt_stop_condition_callback,
             10
         )
+        # Fra check_fold_done.py; bruges i stedet for unfolding_status for WHOLE_FOLD_PROMPTS
+        self.fold_status = None
+        self.create_subscription(String, '/folding/fold_status',
+                                 lambda msg: setattr(self, 'fold_status', msg.data), 10)
         # Kommanderet bredde i mm, samme som teleop publicerer under optagelse
         self.gripper_width = GRIPPER_OPEN_MM
         self.pending_gripper = None  # bredde der sendes når den afkortede chunk er kørt
@@ -349,6 +355,7 @@ class VLAWrapper(Node):
         self.step_count = 0
         self.chunk_index = 0
         self.shirt_status = None  # ignorer en gammel STOP hvis LPAP-noden er død
+        self.fold_status = None
         self.policy.reset()
         self.run_log.start(vla_string, self.run_metadata)  # gør intet når CHUNK_LOGGER = False
 
@@ -413,8 +420,14 @@ class VLAWrapper(Node):
         if self.vla_string is None:
             return  # ingen opgave at køre
 
-        if self.step_count >= MAX_STEPS or (self.shirt_status == "STOP"):
-            reason = 'trøjen er foldet ud (STOP)' if self.shirt_status == "STOP" else f'{MAX_STEPS} steps'
+        unfolding = 'unfold' in self.vla_string
+        if unfolding:
+            done = self.shirt_status == "STOP"
+        else:
+            done = self.vla_string.strip() in WHOLE_FOLD_PROMPTS and self.fold_status == "STOP"
+        if self.step_count >= MAX_STEPS or done:
+            reason = (('trøjen er foldet ud (STOP)' if unfolding else 'trøjen er foldet (STOP)')
+                      if done else f'{MAX_STEPS} steps')
             self.get_logger().info(f'Task færdig efter {self.step_count} steps: {reason}')
             self.run_log.end(reason, step_count=self.step_count, chunks=self.chunk_index)
             self.vla_string = None

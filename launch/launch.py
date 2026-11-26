@@ -56,7 +56,13 @@ def generate_launch_description():
             executable='vla_wrapper',
             name='sim'
         ),
-        
+        # Fold-STOP for "fold the shirt right/left" - kræver at LPAP-noden kører
+        Node(
+            package='vla_publisher',
+            executable='check_fold_done',
+            name='check_fold_done'
+        ),
+
         Node(
             package='robot_integration',
             executable='moveit_controller',

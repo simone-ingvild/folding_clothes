@@ -28,6 +28,7 @@ setup(
     'console_scripts': [
         'vla_wrapper = vla_publisher.vla_wrapper:main',
         'manual_prompter = vla_publisher.manual_prompter:main',
+        'check_fold_done = vla_publisher.check_fold_done:main',
         'dummy_pose_sender = vla_publisher.dummy_publishers.dummy_pose_sender:main',
         'dummy_image_sender = vla_publisher.dummy_publishers.dummy_image_sender:main',
     ],
