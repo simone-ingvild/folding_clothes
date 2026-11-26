@@ -38,7 +38,6 @@ HEATMAP_THRESHOLD = 0.1
 MIN_PICK_EDGE_DISTANCE = 8
 PREFERRED_PICK_EDGE_DISTANCE = 24
 PICK_EDGE_SIGMA = 22
-# GPU hvis den Python LPAP køres med har CUDA, ellers CPU (12 s pr. billede på CPU sammen med VLA)
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 VISUALIZATION_WINDOW = "RealSense - LPAP Grasp Prediction"
 
@@ -259,7 +258,6 @@ class LPAPGraspPublisher(Node):
         )
 
         # False = kun YOLO + målinger (unfolding_status, garment_measurements) pr. billede.
-        # Grasp-modellen (LPAP) er det tunge; ingen bruger /folding/grasp_pixel under VLA-kørsler.
         self.predict_grasp = bool(
             self.declare_parameter(
                 "predict_grasp",

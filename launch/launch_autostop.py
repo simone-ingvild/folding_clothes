@@ -74,7 +74,6 @@ def generate_launch_description():
         # Unfolding: YOLO + LPAP, publicerer unfolding_status og garment_measurements
         ExecuteProcess(
             # predict_grasp false: kun YOLO + målinger, så fold-/unfold-STOP får en måling pr. billede
-            # i stedet for hvert ~12. sekund (grasp_pixel bruges ikke under VLA-kørsler)
             cmd=[str(LPAP_PYTHON), str(LPAP_SCRIPT), '--ros-args', '-p', 'predict_grasp:=false'],
             name='lpap_grasp_publisher',
             output='screen',
