@@ -57,6 +57,15 @@ SECONDS_PER_STEP = 1 / 12   # datasættet er samplet med 12 fps
 SLOWDOWN = 1.0              # 1.0 = samme fart som demoerne, 2.0 = halv fart
 MAX_START_JUMP_RAD = 0.3    # afvis chunken hvis første punkt er længere væk end dette
 
+# Startposition: robotten kører hertil hver gang en ny VLA string modtages, før modellen starter.
+# Samme rækkefølge som JOINT_NAMES. Optag en ny med scripts/record_start.py og kopier fra start_poses.json.
+# None = kør ikke til start (modellen starter fra hvor robotten står).
+START_POSE = [-1.112267796193258, -1.584567209283346, -1.7377537488937378,
+              -1.2710247200778504, 1.60982084274292, 0.003536532400175929]  # "shirt1"
+START_SPEED_RAD_S = 0.4     # max ledhastighed (gennemsnit) på vej til start
+START_MIN_SECONDS = 2.0
+START_POINTS = 30           # punkter i trajectory'en (smoothstep, blød start/stop)
+
 # Samme rækkefølge som observation.state/action i datasættet (mcap_to_lerobot.py)
 JOINT_NAMES = [
     "shoulder_pan_joint",
@@ -182,6 +191,7 @@ class VLAWrapper(Node):
         # Kommanderet bredde i mm, samme som teleop publicerer under optagelse
         self.gripper_width = GRIPPER_OPEN_MM
         self.pending_gripper = None  # bredde der sendes når den afkortede chunk er kørt
+        self.pending_start = False   # True = kør til START_POSE før første chunk
 
         self.publisher_gripper_ = self.create_publisher(
             Float32,
@@ -361,6 +371,7 @@ class VLAWrapper(Node):
 
         # Demoerne starter med åben griber; robot_ready sættes når den er åben
         self.pending_gripper = None
+        self.pending_start = START_POSE is not None  # kør til start når griberen er åben
         self.grip(GRIPPER_OPEN_MM)
 
     def robot_ready_callback(self, msg):
@@ -448,7 +459,12 @@ class VLAWrapper(Node):
         if self.gripper_rpc.twofg_get_all_variables(0)['busy']:
             return  # griberen lukker/åbner stadig, armen venter
 
-        obs = {'t_obs': time.monotonic(), 'obs_time': self.get_clock().now(), 'step_count': self.step_count}
+        if self.pending_start:
+            self.pending_start = False
+            self.go_to_start()
+            return  # modellen starter når robotten melder klar ved start
+
+        obs ={'t_obs': time.monotonic(), 'obs_time': self.get_clock().now(), 'step_count': self.step_count}
 
         img_tensor = convert_image_to_tensor(self.current_image)
         depth_img_tensor = depth_image_to_tensor(self.current_depth_image)
@@ -600,6 +616,30 @@ class VLAWrapper(Node):
         point.positions = [float(a) for a in joint_angles]
         point.time_from_start = Duration(seconds=step * SECONDS_PER_STEP * SLOWDOWN).to_msg()
         return point
+
+    def go_to_start(self):
+        """Kører langsomt og blødt til START_POSE (lineært i led-rummet, ingen kollisionstjek)."""
+        current = self.current_joint_angles()
+        target = np.asarray(START_POSE, dtype=float)
+        distance = np.max(np.abs(target - current))
+        seconds = max(START_MIN_SECONDS, distance / START_SPEED_RAD_S)
+
+        trajectory = JointTrajectory()
+        trajectory.joint_names = JOINT_NAMES
+        for i in range(START_POINTS + 1):
+            s = i / START_POINTS
+            blend = 3 * s**2 - 2 * s**3  # smoothstep: hastighed 0 i start og slut
+            point = JointTrajectoryPoint()
+            point.positions = [float(a) for a in current + blend * (target - current)]
+            point.time_from_start = Duration(seconds=s * seconds).to_msg()
+            trajectory.points.append(point)
+
+        self.robot_ready = False
+        self.publisher_trajectory.publish(trajectory)
+        self.last_publish_time = time.monotonic()
+        self.policy.reset()
+        self.run_log.event('go_to_start', distance_rad=float(distance), seconds=seconds)
+        self.get_logger().info(f'Kører til start ({distance:.2f} rad, {seconds:.1f} s)')
 
     def publish_chunk(self, chunk):
         if len(chunk) >= 2:  # anchor: fade out the gap between robot and chunk start over 8 steps
