@@ -1,8 +1,9 @@
 # from ROS documentation https://docs.ros.org/en/galactic/Tutorials/Intermediate/Launch/Using-Substitutions.html
 # https://docs.ros.org/en/foxy/Tutorials/Intermediate/Launch/Creating-Launch-Files.html
 #
-# Som launch.py, plus unfolding-pipelinen: LPAP-noden (grasp-pixel, /folding/unfolding_status og
-# /folding/garment_measurements til check_fold_done) og aligned depth fra kameraet, som LPAP kræver.
+# Som launch.py, plus auto-stop: LPAP-noden (STOP for "unfold" via /folding/unfolding_status og
+# målinger på /folding/garment_measurements), check_fold_done (STOP for "fold the shirt right/left")
+# og aligned depth fra kameraet, som LPAP kræver.
 
 from launch import LaunchDescription
 from launch_ros.actions import Node
@@ -14,10 +15,11 @@ from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, TextSubstitution
 
-# LPAP-noden er ikke en ROS-entry point; den køres som script med LPAP-miljøets Python (se README)
+# LPAP-noden er ikke en ROS-entry point; den køres som script med samme Python som de andre noder
+# (kræver scipy + ultralytics, se launch/README.md)
 REPO = Path(__file__).resolve().parents[1]
 LPAP_SCRIPT = REPO / 'robot_integration' / 'robot_integration' / 'camera' / 'lpap_grasp_publisher.py'
-LPAP_PYTHON = Path.home() / 'ros2_ws' / 'lpap_venv' / 'bin' / 'python3'
+LPAP_PYTHON = '/usr/bin/python3'
 
 
 def generate_launch_description():
