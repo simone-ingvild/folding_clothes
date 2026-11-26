@@ -38,7 +38,8 @@ HEATMAP_THRESHOLD = 0.1
 MIN_PICK_EDGE_DISTANCE = 8
 PREFERRED_PICK_EDGE_DISTANCE = 24
 PICK_EDGE_SIGMA = 22
-DEVICE = torch.device("cpu")
+# GPU hvis den Python LPAP køres med har CUDA, ellers CPU (12 s pr. billede på CPU sammen med VLA)
+DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 VISUALIZATION_WINDOW = "RealSense - LPAP Grasp Prediction"
 
 
@@ -47,7 +48,7 @@ def detect_garment(yolo, image):
         source=image,
         imgsz=512,
         conf=0.25,
-        device="cpu",
+        device=str(DEVICE),
         retina_masks=True,
         verbose=False,
     )[0]
@@ -257,6 +258,15 @@ class LPAPGraspPublisher(Node):
             ).value
         )
 
+        # False = kun YOLO + målinger (unfolding_status, garment_measurements) pr. billede.
+        # Grasp-modellen (LPAP) er det tunge; ingen bruger /folding/grasp_pixel under VLA-kørsler.
+        self.predict_grasp = bool(
+            self.declare_parameter(
+                "predict_grasp",
+                True,
+            ).value
+        )
+
         # Experimental unfolding stopping condition.
         self.stop_condition = UnfoldingStopCondition()
 
@@ -293,7 +303,10 @@ class LPAPGraspPublisher(Node):
         self.model.to(DEVICE)
         self.model.eval()
 
-        self.get_logger().info("YOLO and LPAP models loaded.")
+        self.get_logger().info(
+            f"YOLO and LPAP models loaded on {DEVICE}; "
+            f"grasp prediction {'on' if self.predict_grasp else 'off'}."
+        )
 
         self.grasp_publisher = self.create_publisher(
             PointStamped,
@@ -565,6 +578,10 @@ class LPAPGraspPublisher(Node):
             status_msg.data = status
             self.status_publisher.publish(status_msg)
             self.publish_measurements(measurements)
+
+            if not self.predict_grasp:
+                self.show_debug_visualization(image, mask)
+                return  # finally sætter processing = False, så næste billede tages med det samme
 
             input_image, input_mask, crop = crop_garment(
                 image, mask
