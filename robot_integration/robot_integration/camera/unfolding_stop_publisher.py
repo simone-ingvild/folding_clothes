@@ -11,7 +11,7 @@ from cv_bridge import CvBridge, CvBridgeError
 from sensor_msgs.msg import Image
 from std_msgs.msg import String
 
-from unfolding_stop_condition import UnfoldingStopCondition
+from robot_integration.camera.unfolding_stop_condition import UnfoldingStopCondition
 
 
 CAMERA_DIR = Path(__file__).resolve().parent
@@ -71,7 +71,7 @@ class UnfoldingStopPublisher(Node):
         if not YOLO_PATH.is_file():
             raise FileNotFoundError(f"YOLO segmentation model not found: {YOLO_PATH}")
 
-        self.get_logger().info("Loading YOLO segmentation model...")
+        # self.get_logger().info("Loading YOLO segmentation model...")
         self.yolo = YOLO(str(YOLO_PATH))
 
         self.table_depth = cv2.imread(
@@ -106,7 +106,7 @@ class UnfoldingStopPublisher(Node):
             1,
         )
 
-        self.get_logger().info(f"Publishing unfolding status on {STATUS_TOPIC}")
+        #self.get_logger().info(f"Publishing unfolding status on {STATUS_TOPIC}")
 
     def publish_status(self, status):
         if status == "INVALID":
@@ -117,7 +117,7 @@ class UnfoldingStopPublisher(Node):
         self.status_publisher.publish(message)
 
     def publish_invalid(self, reason):
-        self.get_logger().warning(f"Unfolding assessment INVALID: {reason}")
+        #self.get_logger().warning(f"Unfolding assessment INVALID: {reason}")
         self.publish_status("INVALID")
 
     def depth_callback(self, msg):
@@ -128,12 +128,12 @@ class UnfoldingStopPublisher(Node):
             )
         except CvBridgeError as exc:
             self.latest_depth = None
-            self.get_logger().error(f"Depth conversion failed: {exc}")
+            #self.get_logger().error(f"Depth conversion failed: {exc}")
             return
 
         if depth.dtype != np.uint16:
             self.latest_depth = None
-            self.get_logger().warning(f"Unexpected depth dtype: {depth.dtype}")
+            #self.get_logger().warning(f"Unexpected depth dtype: {depth.dtype}")
             return
 
         self.latest_depth = (depth.copy(), msg.header.stamp)
@@ -164,11 +164,11 @@ class UnfoldingStopPublisher(Node):
                 return
 
             self.publish_status(status)
-            self.get_logger().info(
-                f"Unfolding status: {status}; "
-                f"solidity={details[0]:.3f}; "
-                f"height_spread={details[1]:.1f} mm"
-            )
+            #self.get_logger().info(
+            #     f"Unfolding status: {status}; "
+            #     f"solidity={details[0]:.3f}; "
+            #     f"height_spread={details[1]:.1f} mm"
+            # )
         finally:
             self.processing = False
 

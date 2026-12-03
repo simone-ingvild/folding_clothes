@@ -33,6 +33,9 @@ def generate_launch_description():
             ]),
             launch_arguments={
                 'align_depth.enable': 'true',  # LPAP bruger /camera/camera/aligned_depth_to_color/image_raw
+                'rgb_camera.color_profile': '640x480x30',   # matcher tom-bord reference og træningsdata
+                'depth_module.depth_profile': '640x480x30',
+                'depth_module.infra_profile': '640x480x30',
                 }.items()
         ),
         IncludeLaunchDescription(
@@ -72,18 +75,15 @@ def generate_launch_description():
             name='sim'
         ),
         # Unfolding: YOLO + LPAP, publicerer unfolding_status og garment_measurements
-        ExecuteProcess(
-            # predict_grasp false: kun YOLO + målinger, så fold-/unfold-STOP får en måling pr. billede
-            cmd=[str(LPAP_PYTHON), str(LPAP_SCRIPT), '--ros-args', '-p', 'predict_grasp:=false'],
-            name='lpap_grasp_publisher',
-            output='screen',
-        ),
-        # Fold-STOP for "fold the shirt right/left" - kræver at LPAP-noden kører
-        Node(
-            package='vla_publisher',
-            executable='check_fold_done',
-            name='check_fold_done'
-        ),
+        Node(package='robot_integration',
+             executable = 'folding_stop_publisher',
+             name='folding_stop_publisher',
+             ),
+
+        Node(package='robot_integration',
+             executable = 'unfolding_stop_publisher',
+             name='unfolding_stop_publisher',
+             ),
 
         Node(
             package='robot_integration',

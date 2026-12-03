@@ -15,7 +15,7 @@ from sensor_msgs.msg import Image
 from geometry_msgs.msg import PointStamped
 from cv_bridge import CvBridge
 from std_msgs.msg import String
-from unfolding_stop_condition import UnfoldingStopCondition
+from robot_integration.camera.unfolding_stop_condition import UnfoldingStopCondition
 from grasp_selection import (
     crop_depth,
     depth_scores,

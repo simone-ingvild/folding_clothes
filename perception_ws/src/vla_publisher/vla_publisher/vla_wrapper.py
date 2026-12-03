@@ -38,9 +38,10 @@ from lerobot.configs.policies import PreTrainedConfig
 
 from vla_publisher.chunk_logger import ChunkLogger
 
+
 # Log hver prompt til ~/vla_logs (eller -p log_dir:=...) til analyse bagefter.
 # False = ingen filer, ingen ekstra subscriptions, robotten styres præcis som uden log.
-CHUNK_LOGGER = True
+CHUNK_LOGGER = False
 
 # Checkpoint som wrapperen kører (pretrained_model-mappen fra træningen)
 MODEL = "/home/charlotte/folding_clothes/Models/lerobot_dataset_ufold_fold_5x10_model_new_task/checkpoints/004000/pretrained_model"
@@ -48,7 +49,7 @@ MODEL = "/home/charlotte/folding_clothes/Models/lerobot_dataset_ufold_fold_5x10_
 DEPTH_MIN_MM = 400
 DEPTH_MAX_MM = 1400
 
-MAX_STEPS = 12 * 500  # 120 s at 12 Hz
+MAX_STEPS = 12 * 60  # 120 s at 12 Hz
 
 # Chunking: modellen planlægger 20 steps frem fra én observation.
 # Vi sender hele chunken som én trajectory og venter til robotten er færdig.
@@ -68,6 +69,14 @@ START_POSE = [
     1.5282740592956543,
     0.30279341340065
   ]# "shirt1"
+ROBOT_AWAY_POSE =  [
+    -0.8620188871966761,
+    -1.4894491744092484,
+    -1.8215781450271606,
+    -1.4183032524636765,
+    1.6698074340820312,
+    0.05485818535089493
+  ]  # SHIRT 2
 START_SPEED_RAD_S = 0.4     # max ledhastighed (gennemsnit) på vej til start
 START_MIN_SECONDS = 2.0
 START_POINTS = 30           # punkter i trajectory'en (smoothstep, blød start/stop)
@@ -279,7 +288,7 @@ class VLAWrapper(Node):
 
     def shirt_stop_condition_callback(self, msg):
         self.shirt_status = msg.data
-        self.get_logger().info(f"Received shirt stop condition: {self.shirt_status}")
+        #self.get_logger().info(f"Received shirt stop condition: {self.shirt_status}")
 
     def folding_stop_condition_callback(self, msg):
         self.folding_status = msg.data
@@ -453,7 +462,7 @@ class VLAWrapper(Node):
 
         task = self.vla_string.strip().lower()
         unfolding = 'straighten' in task
-        whole_folding = task in WHOLE_FOLD_PROMPTS
+        whole_folding = 'fold' in task
 
         if unfolding:
             done = self.shirt_status == "STOP"
@@ -463,6 +472,10 @@ class VLAWrapper(Node):
             done = 'fold' in task and self.folding_status == "STOP"
 
         if self.step_count >= MAX_STEPS or done:
+            self.get_logger().info(f'Max steps {MAX_STEPS} reached or task done: {task}, kør til hjem' + 'done=' + str(done) + 'unfolding=' + str(unfolding) + 'whole_folding=' + str(whole_folding))
+            self.pending_gripper = None
+            self.pending_start = ROBOT_AWAY_POSE is not None  # kør til start når griberen er åben
+            self.grip(GRIPPER_OPEN_MM)
             if done and unfolding:
                 reason = 'trøjen er foldet ud (STOP)'
             elif done and whole_folding:
@@ -470,7 +483,9 @@ class VLAWrapper(Node):
             elif done:
                 reason = 'folding condition (STOP)'
             else:
-                reason = f'{MAX_STEPS} steps'
+                self.get_logger().info(f'Max steps {MAX_STEPS} reached, start forfra')
+                self.step_count = 0
+                return
             self.get_logger().info(f'Task færdig efter {self.step_count} steps: {reason}')
             self.run_log.end(reason, step_count=self.step_count, chunks=self.chunk_index)
             self.vla_string = None

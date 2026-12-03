@@ -11,7 +11,7 @@ from cv_bridge import CvBridge, CvBridgeError
 from sensor_msgs.msg import Image
 from std_msgs.msg import String
 
-from folding_stop_condition import FoldStopCondition
+from robot_integration.camera.folding_stop_condition import FoldStopCondition
 
 
 CAMERA_DIR = Path(__file__).resolve().parent
@@ -98,7 +98,7 @@ class FoldingStopPublisher(Node):
                 f"Unfolded reference image not found: {UNFOLDED_REFERENCE_PATH}"
             )
 
-        self.get_logger().info("Loading YOLO segmentation model...")
+        # self.get_logger().info("Loading YOLO segmentation model...")
         self.yolo = YOLO(str(YOLO_PATH))
 
         reference_image = cv2.imread(str(UNFOLDED_REFERENCE_PATH))
@@ -130,9 +130,9 @@ class FoldingStopPublisher(Node):
             1,
         )
 
-        self.get_logger().info(
-            f"Loaded unfolded reference and publishing on {STATUS_TOPIC}"
-        )
+        # self.get_logger().info(
+        #     f"Loaded unfolded reference and publishing on {STATUS_TOPIC}"
+        # )
 
     def publish_status(self, status):
         if status == "INVALID":
@@ -143,7 +143,7 @@ class FoldingStopPublisher(Node):
         self.status_publisher.publish(message)
 
     def publish_invalid(self, reason):
-        self.get_logger().warning(f"Folding assessment INVALID: {reason}")
+        # self.get_logger().warning(f"Folding assessment INVALID: {reason}")
         self.publish_status("INVALID")
 
     def image_callback(self, msg):
@@ -183,11 +183,11 @@ class FoldingStopPublisher(Node):
                 status = "STOP_CANDIDATE"
 
             self.publish_status(status)
-            self.get_logger().info(
-                f"Folding status: {status}; "
-                f"area_ratio={area_ratio:.3f}; "
-                f"rectangularity={rectangularity:.3f}"
-            )
+            # self.get_logger().info(
+            #     f"Folding status: {status}; "
+            #     f"area_ratio={area_ratio:.3f}; "
+            #     f"rectangularity={rectangularity:.3f}"
+            # )
         finally:
             self.processing = False
 

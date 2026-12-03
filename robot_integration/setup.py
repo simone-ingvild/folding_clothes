@@ -6,6 +6,8 @@ setup(
     name=package_name,
     version='0.0.1',
     packages=find_packages(),
+    package_data={'robot_integration': ['camera/*.pt', 'camera/stopping_test/*.png']},
+    include_package_data=True,
     data_files=[
         (
             'share/ament_index/resource_index/packages',
@@ -33,6 +35,8 @@ setup(
             'teleop_3dmouse = robot_integration.robot.teleop_3dmouse:main',
             'robot_teleop_node = robot_integration.robot.robot_teleop:main',
             'robot_teleop_ros = robot_integration.robot.robot_teleop_ros:main',
+            'folding_stop_publisher = robot_integration.camera.folding_stop_publisher:main',
+            'unfolding_stop_publisher = robot_integration.camera.unfolding_stop_publisher:main',
         ],
     },
     
