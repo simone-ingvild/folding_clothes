@@ -190,6 +190,13 @@ class VLAWrapper(Node):
             self.shirt_stop_condition_callback,
             10
         )
+        self.folding_status = None
+        self.subscription_folding_stop_condition = self.create_subscription(
+            String,
+            '/folding/folding_status',
+            self.folding_stop_condition_callback,
+            10
+        )
         # Fra check_fold_done.py; bruges i stedet for unfolding_status for WHOLE_FOLD_PROMPTS
         self.fold_status = None
         self.create_subscription(String, '/folding/fold_status',
@@ -273,6 +280,12 @@ class VLAWrapper(Node):
     def shirt_stop_condition_callback(self, msg):
         self.shirt_status = msg.data
         self.get_logger().info(f"Received shirt stop condition: {self.shirt_status}")
+
+    def folding_stop_condition_callback(self, msg):
+        self.folding_status = msg.data
+        self.get_logger().info(
+            f"Received folding stop condition: {self.folding_status}"
+        )
 
     def joint_state_callback(self, msg):
         for name, position in zip(msg.name, msg.position):
@@ -371,6 +384,7 @@ class VLAWrapper(Node):
         self.step_count = 0
         self.chunk_index = 0
         self.shirt_status = None  # ignorer en gammel STOP hvis LPAP-noden er død
+        self.folding_status = None
         self.fold_status = None
         self.policy.reset()
         self.run_log.start(vla_string, self.run_metadata)  # gør intet når CHUNK_LOGGER = False
@@ -437,14 +451,26 @@ class VLAWrapper(Node):
         if self.vla_string is None:
             return  # ingen opgave at køre
 
-        unfolding = 'straighten' in self.vla_string
+        task = self.vla_string.strip().lower()
+        unfolding = 'unfold' in task
+        whole_folding = task in WHOLE_FOLD_PROMPTS
+
         if unfolding:
             done = self.shirt_status == "STOP"
+        elif whole_folding:
+            done = self.fold_status == "STOP"
         else:
-            done = self.vla_string.strip() in WHOLE_FOLD_PROMPTS and self.fold_status == "STOP"
+            done = 'fold' in task and self.folding_status == "STOP"
+
         if self.step_count >= MAX_STEPS or done:
-            reason = (('trøjen er foldet ud (STOP)' if unfolding else 'trøjen er foldet (STOP)')
-                      if done else f'{MAX_STEPS} steps')
+            if done and unfolding:
+                reason = 'trøjen er foldet ud (STOP)'
+            elif done and whole_folding:
+                reason = 'whole-shirt fold condition (STOP)'
+            elif done:
+                reason = 'folding condition (STOP)'
+            else:
+                reason = f'{MAX_STEPS} steps'
             self.get_logger().info(f'Task færdig efter {self.step_count} steps: {reason}')
             self.run_log.end(reason, step_count=self.step_count, chunks=self.chunk_index)
             self.vla_string = None
