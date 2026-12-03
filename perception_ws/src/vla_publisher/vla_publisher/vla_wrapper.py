@@ -43,12 +43,12 @@ from vla_publisher.chunk_logger import ChunkLogger
 CHUNK_LOGGER = True
 
 # Checkpoint som wrapperen kører (pretrained_model-mappen fra træningen)
-MODEL = "/home/charlotte/folding_clothes/Models/lerobot_dataset_5x10_model/checkpoints/003000/pretrained_model"
+MODEL = "/home/charlotte/folding_clothes/Models/lerobot_dataset_ufold_fold_5x10_model_new_task/checkpoints/004000/pretrained_model"
 
 DEPTH_MIN_MM = 400
 DEPTH_MAX_MM = 1400
 
-MAX_STEPS = 12 * 120  # 120 s at 12 Hz
+MAX_STEPS = 12 * 500  # 120 s at 12 Hz
 
 # Chunking: modellen planlægger 20 steps frem fra én observation.
 # Vi sender hele chunken som én trajectory og venter til robotten er færdig.
@@ -60,8 +60,14 @@ MAX_START_JUMP_RAD = 0.3    # afvis chunken hvis første punkt er længere væk 
 # Startposition: robotten kører hertil hver gang en ny VLA string modtages, før modellen starter.
 # Samme rækkefølge som JOINT_NAMES. Optag en ny med scripts/record_start.py og kopier fra start_poses.json.
 # None = kør ikke til start (modellen starter fra hvor robotten står).
-START_POSE = [-1.112267796193258, -1.584567209283346, -1.7377537488937378,
-              -1.2710247200778504, 1.60982084274292, 0.003536532400175929]  # "shirt1"
+START_POSE = [
+    -0.9282262961017054,
+    -1.3748624187758942,
+    -1.9065937995910645,
+    -1.3551485550454636,
+    1.5282740592956543,
+    0.30279341340065
+  ]# "shirt1"
 START_SPEED_RAD_S = 0.4     # max ledhastighed (gennemsnit) på vej til start
 START_MIN_SECONDS = 2.0
 START_POINTS = 30           # punkter i trajectory'en (smoothstep, blød start/stop)
@@ -81,7 +87,7 @@ GRIPPER_OPEN_MM = 37.0
 GRIPPER_CLOSED_MM = 6.0
 GRIPPER_THRESHOLD_MM = (GRIPPER_OPEN_MM + GRIPPER_CLOSED_MM) / 2
 # Kun hele folds stopper på /folding/fold_status (delopgaver som ærmer kan ligne et rektangel for tidligt)
-WHOLE_FOLD_PROMPTS = ("fold the shirt right", "fold the shirt left")
+WHOLE_FOLD_PROMPTS = ("fold")
 RESET_ON_GRIP_CHANGE = True  # True = nulstil policy efter hvert griber-skift fra modellen (åbn eller luk)
 
 # Python 3.14 patch til draccus / argparse
@@ -431,7 +437,7 @@ class VLAWrapper(Node):
         if self.vla_string is None:
             return  # ingen opgave at køre
 
-        unfolding = 'unfold' in self.vla_string
+        unfolding = 'straighten' in self.vla_string
         if unfolding:
             done = self.shirt_status == "STOP"
         else:

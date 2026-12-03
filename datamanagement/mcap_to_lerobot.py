@@ -68,9 +68,9 @@ TASK_MAP = {
     "tur": "turn the shirt over",
     "tur_r": "turn the shirt over",
     "tur_l": "turn the shirt over",
-    "fold_r": "fold the shirt right",
+    "fold_r": "fold",
     "fold_l": "fold the shirt left",
-    "ufold_r": "unfold the shirt right",
+    "ufold_r": "straighten",
     "ufold_l": "unfold the shirt left",
 }
 
