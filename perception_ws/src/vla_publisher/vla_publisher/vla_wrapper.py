@@ -452,7 +452,7 @@ class VLAWrapper(Node):
             return  # ingen opgave at køre
 
         task = self.vla_string.strip().lower()
-        unfolding = 'unfold' in task
+        unfolding = 'straighten' in task
         whole_folding = task in WHOLE_FOLD_PROMPTS
 
         if unfolding:
