@@ -198,3 +198,85 @@ reports a steady rate matching your configured fps.
 - If you'd rather not touch system apt packages, an alternative is to
   build `librealsense` from source (`development` branch) and point
   `CMAKE_PREFIX_PATH` at it — more control, more maintenance.
+
+### Camera node starts but never streams: `Error starting device: depth_module.enable_auto_exposure`
+
+**Symptom.** `ros2 launch realsense2_camera rs_launch.py` finds the camera
+(D415, USB 3.x) but no frames arrive: `ros2 topic hz` on any
+`/camera/...image_raw` shows nothing, and anything that needs the camera
+(the VLA wrapper, the stop publishers, `scripts/record_start.py`) waits
+forever or times out. The topics can still show up in `ros2 topic list`,
+so that list alone doesn't prove the camera works. The launch log shows:
+
+```
+Could not set param: depth_module.enable_auto_exposure with 0 Range: [0, 1]: ...
+  Parameter {depth_module.enable_auto_exposure} of type {bool} cannot use integer range constraints.
+...
+[ERROR] ... Error starting device: depth_module.enable_auto_exposure
+```
+
+The `Error starting device` line is the one that matters: the node stops
+setting up the camera there and never starts the streams.
+
+**Cause (found 2026-12-08).** A bug in `realsense2_camera` (4.58.4 and
+4.59.2) meeting a stricter `rclcpp`. The driver attaches an integer range
+`[0, 1]` to every on/off camera option (`enable_auto_exposure`,
+`hdr_enabled`, ...), even though those are declared as bool parameters.
+`ros-lyrical-rclcpp` 32.0.4 (installed by `apt upgrade` on 2026-12-08;
+32.0.3 accepted it) rejects a range on a bool parameter, and the first
+rejection aborts the camera start. Upstream fix:
+[realsense-ros PR #3607](https://github.com/realsenseai/realsense-ros/pull/3607)
+"Don't put an integer range on bool option parameters", merged 2026-12-07
+into the `ros2-development` branch (not yet in `ros2-master`).
+
+Rebuilding the driver unchanged does **not** fix it, and neither does
+matching the librealsense2 version. A "Built with / Running with a
+different librealsense version" warning is a separate issue; rebuild to
+clear it, but it is not what stops the camera here.
+
+**Fix.** Bring the upstream fix into the source checkout and rebuild.
+
+Option A: cherry-pick the fix (assumes `origin` is
+`github.com/realsenseai/realsense-ros`, as cloned in step 1):
+
+```bash
+cd ~/realsense_ws/src/realsense-ros
+git fetch origin ros2-development
+git log --oneline -1 039c367      # the merge of PR #3607; should be found
+git cherry-pick -m 1 039c367      # if git says it is not a merge: git cherry-pick 039c367
+```
+
+Option B: edit by hand. In
+`realsense2_camera/src/sensor_params.cpp`, function
+`get_parameter_descriptor`, the non-double branch builds an
+`IntegerRange` and pushes it into `descriptor.integer_range` before it
+checks whether `T` is `bool`. Only add the range for integer parameters,
+for example by wrapping that block in
+`if constexpr (!std::is_same<T, bool>::value) { ... }`.
+
+Then rebuild and check:
+
+```bash
+cd ~/realsense_ws
+rm -rf build install log
+source /opt/ros/lyrical/setup.bash
+colcon build --symlink-install
+source ~/realsense_ws/install/setup.bash
+ros2 launch realsense2_camera rs_launch.py      # no "Error starting device"
+ros2 topic hz /camera/camera/color/image_raw    # ~30 Hz (second terminal)
+```
+
+Once `ros2-master` (or a release) includes PR #3607, a normal update of
+the checkout replaces the cherry-pick.
+
+**Prevent surprises.** `apt upgrade` can change ROS packages and
+`librealsense2` under a source-built driver. After the camera works, read
+the launch log after every upgrade, and consider holding the SDK so it
+only changes on purpose:
+
+```bash
+sudo apt-mark hold librealsense2 librealsense2-dev librealsense2-utils librealsense2-gl librealsense2-udev-rules librealsense2-dbg
+```
+
+To update the SDK later: `sudo apt-mark unhold` the same packages, upgrade,
+then rebuild `~/realsense_ws` as above.
