@@ -3,7 +3,7 @@ Usage: python3 scripts/record_start.py [name] [depth_frames]
   name          default: start
   depth_frames  default: 1. With more than 1, the saved depth is the per-pixel median of that
                 many frames (pixels without depth, 0, are ignored), which gives less noise."""
-import json, sys, warnings
+import json, sys, time, warnings
 from pathlib import Path
 import cv2, numpy as np, rclpy
 from rclpy.qos import qos_profile_sensor_data
@@ -38,15 +38,17 @@ node.create_subscription(JointState, '/joint_states', lambda m: joints.update(zi
 node.create_subscription(Image, TOPIC, color_imgs.append, qos_profile_sensor_data)
 node.create_subscription(Image, TOPIC_DEPTH, depth_imgs.append, qos_profile_sensor_data)
 have_joints = lambda: all(j in joints for j in JOINTS)
-wait_steps = 50 + depth_frames * 2  # 5 s, plus time for the extra depth frames (~30 Hz)
-for _ in range(wait_steps):
+# Wait by the clock, not by number of spin_once calls: /joint_states comes at ~500 Hz,
+# so counting calls would end the wait long before the first camera frame arrives.
+deadline = time.monotonic() + 5.0 + depth_frames * 0.2  # 5 s, plus generous time per depth frame (~30 Hz)
+while time.monotonic() < deadline:
     rclpy.spin_once(node, timeout_sec=0.1)
     if color_imgs and len(depth_imgs) >= depth_frames and have_joints():
         break
 else:
     sys.exit(('' if color_imgs else f'No image on {TOPIC} (RealSense driver running?) ') +
              ('' if len(depth_imgs) >= depth_frames else
-              f'Only {len(depth_imgs)}/{depth_frames} depth frames on {TOPIC_DEPTH} (align_depth.enable:=true?) ') +
+              f'Only {len(depth_imgs)}/{depth_frames} depth frames on {TOPIC_DEPTH} (driver running? aligned depth needs align_depth.enable:=true) ') +
              ('' if have_joints() else 'No /joint_states (UR driver running?)'))
 
 q = [joints[j] for j in JOINTS]
