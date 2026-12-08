@@ -96,7 +96,6 @@ GRIPPER_OPEN_MM = 37.0
 GRIPPER_CLOSED_MM = 6.0
 GRIPPER_THRESHOLD_MM = (GRIPPER_OPEN_MM + GRIPPER_CLOSED_MM) / 2
 # Kun hele folds stopper på /folding/fold_status (delopgaver som ærmer kan ligne et rektangel for tidligt)
-WHOLE_FOLD_PROMPTS = ("fold")
 RESET_ON_GRIP_CHANGE = True  # True = nulstil policy efter hvert griber-skift fra modellen (åbn eller luk)
 
 # Farver i terminalen: koden skal stå inde i selve log-beskeden (ROS nulstiller efter hver linje)
@@ -480,8 +479,6 @@ class VLAWrapper(Node):
             done = self.shirt_status == "STOP"
         elif whole_folding:
             done = self.folding_status == "STOP"
-        else:
-            done = 'fold' in task and self.folding_status == "STOP"
 
         if self.step_count >= MAX_STEPS or done:
             self.get_logger().info(f'{YELLOW}Max steps {MAX_STEPS} reached or task done: {task}, kør til hjem '
