@@ -523,8 +523,10 @@ class VLAWrapper(Node):
             return
 
         if not self.robot_ready:
+            self.get_logger().info('Venter på robot_ready', throttle_duration_sec=2.0)
             return  # robotten kører stadig den forrige chunk
         if self.gripper_rpc.twofg_get_all_variables(0)['busy']:
+            self.get_logger().info('Venter på griberen (busy)', throttle_duration_sec=2.0)
             return  # griberen lukker/åbner stadig, armen venter
 
         if self.pending_start:

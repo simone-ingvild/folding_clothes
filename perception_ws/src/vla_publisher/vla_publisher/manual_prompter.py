@@ -1,4 +1,5 @@
 import ast
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import ttk
@@ -31,12 +32,25 @@ def load_prompts(task_file):
     raise ValueError(f'TASK_MAP ikke fundet i {task_file}')
 
 
-def main(args=None):
+def publish_once(text, args=None):
+    """Sender én prompt og lukker ROS ned igen, som når prompteren stoppes med Ctrl+C."""
     rclpy.init(args=args)
     node = rclpy.create_node('manual_prompter')
     pub = node.create_publisher(String, '/vla_publisher/vla_string', 10)
+    deadline = time.monotonic() + 2.0  # ny forbindelse: vent til vla_wrapper har fundet os
+    while pub.get_subscription_count() == 0 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    pub.publish(String(data=text))
+    node.get_logger().info(f'Publishing: "{text}"')
+    time.sleep(0.2)  # lad beskeden nå frem før vi lukker
+    node.destroy_node()
+    rclpy.shutdown()
 
+
+def main(args=None):
     # -p task_file:=/sti/til/mcap_to_lerobot.py hvis repoet ikke kan findes automatisk
+    rclpy.init(args=args)
+    node = rclpy.create_node('manual_prompter')
     task_file = node.declare_parameter('task_file', '').value or find_task_file()
     PROMPTS = []
     if task_file is None:
@@ -44,6 +58,8 @@ def main(args=None):
     else:
         PROMPTS = load_prompts(task_file)
         node.get_logger().info(f'{len(PROMPTS)} prompts fra {task_file}')
+    node.destroy_node()
+    rclpy.shutdown()
 
     root = tk.Tk()
     root.title('Manual prompter')
@@ -53,15 +69,12 @@ def main(args=None):
     def send(_=None):
         text = box.get().strip()
         if text:
-            pub.publish(String(data=text))
-            node.get_logger().info(f'Publishing: "{text}"')
+            publish_once(text, args)
 
     box.bind('<Return>', send)
     ttk.Button(root, text='Send', command=send).pack(side=tk.LEFT, padx=5, pady=5)
 
     root.mainloop()
-    node.destroy_node()
-    rclpy.shutdown()
 
 
 if __name__ == '__main__':
