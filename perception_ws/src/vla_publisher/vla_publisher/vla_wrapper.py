@@ -214,6 +214,7 @@ class VLAWrapper(Node):
         self.gripper_width = GRIPPER_OPEN_MM
         self.pending_gripper = None  # bredde der sendes når den afkortede chunk er kørt
         self.pending_start = False   # True = kør til START_POSE før første chunk
+        self.pending_away = False    # True = kør til ROBOT_AWAY_POSE når tasken er færdig
 
         self.publisher_gripper_ = self.create_publisher(
             Float32,
@@ -401,6 +402,7 @@ class VLAWrapper(Node):
         # Demoerne starter med åben griber; robot_ready sættes når den er åben
         self.pending_gripper = None
         self.pending_start = START_POSE is not None  # kør til start når griberen er åben
+        self.pending_away = False
         self.grip(GRIPPER_OPEN_MM)
 
     def robot_ready_callback(self, msg):
@@ -457,6 +459,11 @@ class VLAWrapper(Node):
             depth_image_decode = self.decode_depth(depth_msg)
             depth_image_rgb = self.depth_to_rgb(depth_image_decode)
             return TF.to_tensor(depth_image_rgb).to(self.device)
+        if self.pending_away and self.robot_ready and not self.gripper_rpc.twofg_get_all_variables(0)['busy']:
+            self.pending_away = False
+            self.go_to_start(ROBOT_AWAY_POSE)
+            return
+
         if self.vla_string is None:
             return  # ingen opgave at køre
 
@@ -467,14 +474,15 @@ class VLAWrapper(Node):
         if unfolding:
             done = self.shirt_status == "STOP"
         elif whole_folding:
-            done = self.fold_status == "STOP"
+            done = self.folding_status == "STOP"
         else:
             done = 'fold' in task and self.folding_status == "STOP"
 
         if self.step_count >= MAX_STEPS or done:
             self.get_logger().info(f'Max steps {MAX_STEPS} reached or task done: {task}, kør til hjem' + 'done=' + str(done) + 'unfolding=' + str(unfolding) + 'whole_folding=' + str(whole_folding))
             self.pending_gripper = None
-            self.pending_start = ROBOT_AWAY_POSE is not None  # kør til start når griberen er åben
+            self.pending_start = START_POSE is not None  # ved MAX_STEPS: kør til start og prøv igen
+            self.pending_away = done and ROBOT_AWAY_POSE is not None  # færdig: kør væk når griberen er åben
             self.grip(GRIPPER_OPEN_MM)
             if done and unfolding:
                 reason = 'trøjen er foldet ud (STOP)'
@@ -664,10 +672,10 @@ class VLAWrapper(Node):
         point.time_from_start = Duration(seconds=step * SECONDS_PER_STEP * SLOWDOWN).to_msg()
         return point
 
-    def go_to_start(self):
-        """Kører langsomt og blødt til START_POSE (lineært i led-rummet, ingen kollisionstjek)."""
+    def go_to_start(self, pose=None):
+        """Kører langsomt og blødt til pose (default START_POSE), lineært i led-rummet, ingen kollisionstjek."""
         current = self.current_joint_angles()
-        target = np.asarray(START_POSE, dtype=float)
+        target = np.asarray(START_POSE if pose is None else pose, dtype=float)
         distance = np.max(np.abs(target - current))
         seconds = max(START_MIN_SECONDS, distance / START_SPEED_RAD_S)
 
