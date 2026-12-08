@@ -99,6 +99,11 @@ GRIPPER_THRESHOLD_MM = (GRIPPER_OPEN_MM + GRIPPER_CLOSED_MM) / 2
 WHOLE_FOLD_PROMPTS = ("fold")
 RESET_ON_GRIP_CHANGE = True  # True = nulstil policy efter hvert griber-skift fra modellen (åbn eller luk)
 
+# Farver i terminalen: koden skal stå inde i selve log-beskeden (ROS nulstiller efter hver linje)
+GREEN = '\033[32m'
+YELLOW = '\033[33m'
+RESET = '\033[0m'
+
 # Python 3.14 patch til draccus / argparse
 def _clean_type_kwargs(kwargs):
     if 'type' in kwargs and not callable(kwargs['type']):
@@ -479,7 +484,8 @@ class VLAWrapper(Node):
             done = 'fold' in task and self.folding_status == "STOP"
 
         if self.step_count >= MAX_STEPS or done:
-            self.get_logger().info(f'Max steps {MAX_STEPS} reached or task done: {task}, kør til hjem' + 'done=' + str(done) + 'unfolding=' + str(unfolding) + 'whole_folding=' + str(whole_folding))
+            self.get_logger().info(f'{YELLOW}Max steps {MAX_STEPS} reached or task done: {task}, kør til hjem '
+                                   f'done={done} unfolding={unfolding} whole_folding={whole_folding}{RESET}')
             self.pending_gripper = None
             self.pending_start = START_POSE is not None  # ved MAX_STEPS: kør til start og prøv igen
             self.pending_away = done and ROBOT_AWAY_POSE is not None  # færdig: kør væk når griberen er åben
@@ -491,10 +497,10 @@ class VLAWrapper(Node):
             elif done:
                 reason = 'folding condition (STOP)'
             else:
-                self.get_logger().info(f'Max steps {MAX_STEPS} reached, start forfra')
+                self.get_logger().info(f'{YELLOW}Max steps {MAX_STEPS} reached, start forfra{RESET}')
                 self.step_count = 0
                 return
-            self.get_logger().info(f'Task færdig efter {self.step_count} steps: {reason}')
+            self.get_logger().info(f'{GREEN}Task færdig efter {self.step_count} steps: {reason}{RESET}')
             self.run_log.end(reason, step_count=self.step_count, chunks=self.chunk_index)
             self.vla_string = None
             self.policy.reset()
@@ -694,7 +700,7 @@ class VLAWrapper(Node):
         self.last_publish_time = time.monotonic()
         self.policy.reset()
         self.run_log.event('go_to_start', distance_rad=float(distance), seconds=seconds)
-        self.get_logger().info(f'Kører til start ({distance:.2f} rad, {seconds:.1f} s)')
+        self.get_logger().info(f'{GREEN}Kører til start ({distance:.2f} rad, {seconds:.1f} s){RESET}')
 
     def publish_chunk(self, chunk):
         if len(chunk) >= 2:  # anchor: fade out the gap between robot and chunk start over 8 steps
