@@ -42,6 +42,7 @@ from vla_publisher.chunk_logger import ChunkLogger
 # Log hver prompt til ~/vla_logs (eller -p log_dir:=...) til analyse bagefter.
 # False = ingen filer, ingen ekstra subscriptions, robotten styres præcis som uden log.
 CHUNK_LOGGER = False
+LOGGING_STOP_CONDITION = True  
 
 # Checkpoint som wrapperen kører (pretrained_model-mappen fra træningen)
 MODEL = "/home/charlotte/folding_clothes/Models/lerobot_dataset_ufold_fold_5x10_model_new_task/checkpoints/004000/pretrained_model"
@@ -479,14 +480,14 @@ class VLAWrapper(Node):
         unfolding = 'straighten' in task
         whole_folding = 'fold' in task
 
-        LOGGING_STOP_CONDITION = True  # log stop condition for analyse bagefter (kun når CHUNK_LOGGER = True)
+        
         if unfolding:
             done = self.shirt_status == "STOP"
-            if LOGGING_STOP_CONDITION and self.shirt_status is not None:
+            if LOGGING_STOP_CONDITION:
                 self.get_logger().info(f'{YELLOW}Unfolding status: {self.shirt_status}{RESET}')
         elif whole_folding:
             done = self.folding_status == "STOP"
-            if LOGGING_STOP_CONDITION and self.folding_status is not None:
+            if LOGGING_STOP_CONDITION:
                 self.get_logger().info(f'{BLUE}Folding status: {self.folding_status}{RESET}')
 
         if self.step_count >= MAX_STEPS or done:
