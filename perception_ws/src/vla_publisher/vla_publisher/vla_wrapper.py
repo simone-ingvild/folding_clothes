@@ -102,6 +102,12 @@ RESET_ON_GRIP_CHANGE = True  # True = nulstil policy efter hvert griber-skift fr
 # Farver i terminalen: koden skal stå inde i selve log-beskeden (ROS nulstiller efter hver linje)
 GREEN = '\033[32m'
 YELLOW = '\033[33m'
+RED = '\033[31m'
+BLUE = '\033[1;36m' 
+MAGENTA_BLINK = '\033[5;1;35m'      # blinkende fed magenta (blink virker ikke i alle terminaler)
+ORANGE_ON_BLUE = '\033[38;5;208;48;5;17m'  # 256-farver: orange tekst på mørkeblå baggrund
+HOT_PINK = '\033[38;2;255;20;147m'  # truecolor RGB (255, 20, 147)
+CYAN_UNDERLINE_ITALIC = '\033[3;4;96m'  # kursiv + understreget lys cyan
 RESET = '\033[0m'
 
 # Python 3.14 patch til draccus / argparse
