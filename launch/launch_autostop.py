@@ -72,7 +72,7 @@ def generate_launch_description():
         Node(
             package='vla_publisher',
             executable='vla_wrapper',
-            name='sim'
+            name='vla_wrapper'
         ),
         # Unfolding: YOLO + LPAP, publicerer unfolding_status og garment_measurements
         Node(package='robot_integration',
@@ -88,7 +88,7 @@ def generate_launch_description():
         Node(
             package='robot_integration',
             executable='moveit_controller',
-            name='sim'
+            name='moveit_controller'
         ),
         Node(
             package= 'onrobot_2fg7',

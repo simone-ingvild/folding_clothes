@@ -54,13 +54,13 @@ def generate_launch_description():
         Node(
             package='vla_publisher',
             executable='vla_wrapper',
-            name='sim'
+            name='vla_wrapper'
         ),
         # Uden auto-stop; brug launch_autostop.py for STOP ved unfold og hele folds
         Node(
             package='robot_integration',
             executable='moveit_controller',
-            name='sim'
+            name='moveit_controller'
         ),
         Node(
             package= 'onrobot_2fg7',
