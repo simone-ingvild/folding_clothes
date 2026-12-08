@@ -303,9 +303,7 @@ class VLAWrapper(Node):
 
     def folding_stop_condition_callback(self, msg):
         self.folding_status = msg.data
-        self.get_logger().info(
-            f"Received folding stop condition: {self.folding_status}"
-        )
+        #self.get_logger().info(f"Received folding stop condition: {self.folding_status}")
 
     def joint_state_callback(self, msg):
         for name, position in zip(msg.name, msg.position):
@@ -481,10 +479,15 @@ class VLAWrapper(Node):
         unfolding = 'straighten' in task
         whole_folding = 'fold' in task
 
+        LOGGING_STOP_CONDITION = True  # log stop condition for analyse bagefter (kun når CHUNK_LOGGER = True)
         if unfolding:
             done = self.shirt_status == "STOP"
+            if LOGGING_STOP_CONDITION and self.shirt_status is not None:
+                self.get_logger().info(f'{YELLOW}Unfolding status: {self.shirt_status}{RESET}')
         elif whole_folding:
             done = self.folding_status == "STOP"
+            if LOGGING_STOP_CONDITION and self.folding_status is not None:
+                self.get_logger().info(f'{BLUE}Folding status: {self.folding_status}{RESET}')
 
         if self.step_count >= MAX_STEPS or done:
             self.get_logger().info(f'{YELLOW}Max steps {MAX_STEPS} reached or task done: {task}, kør til hjem '
