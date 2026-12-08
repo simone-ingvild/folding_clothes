@@ -24,6 +24,8 @@ STATUS_TOPIC = "/folding/unfolding_status"
 
 MAX_RGB_DEPTH_SKEW_SEC = 0.15
 MIN_GARMENT_PIXELS = 100
+CYAN_UNDERLINE_ITALIC = '\033[3;4;96m'  # kursiv + understreget lys cyan
+RESET = '\033[0m'
 MIN_VALID_DEPTH_PIXELS = 100
 MIN_VALID_DEPTH_FRACTION = 0.80
 MIN_PLAUSIBLE_HEIGHT_PIXELS = 100
@@ -164,6 +166,14 @@ class UnfoldingStopPublisher(Node):
                 return
 
             self.publish_status(status)
+            condition = self.stop_condition
+            self.get_logger().info(
+                f"{CYAN_UNDERLINE_ITALIC}Shirt solidity={details[0]:.3f} "
+                f"(stop < {condition.solidity_threshold}), "
+                f"height_spread={details[1]:.1f} mm "
+                f"(stop < {condition.height_spread_threshold_mm}){RESET}",
+                throttle_duration_sec=1.0,
+            )
             #self.get_logger().info(
             #     f"Unfolding status: {status}; "
             #     f"solidity={details[0]:.3f}; "

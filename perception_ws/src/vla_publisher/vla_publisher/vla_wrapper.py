@@ -399,6 +399,7 @@ class VLAWrapper(Node):
         vla_string = msg.data
         self.get_logger().info(f"Received VLA string: {vla_string}")
         self.vla_string = vla_string
+        self.prompt_time = time.monotonic()  # timer: prompt modtaget -> stop condition
 
         self.step_count = 0
         self.chunk_index = 0
@@ -508,6 +509,8 @@ class VLAWrapper(Node):
                 self.step_count = 0
                 return
             self.get_logger().info(f'{GREEN}Task færdig efter {self.step_count} steps: {reason}{RESET}')
+            self.get_logger().info(f'{MAGENTA_BLINK}Tid fra prompt til stop: '
+                                   f'{time.monotonic() - self.prompt_time:.1f} s ({task}){RESET}')
             self.run_log.end(reason, step_count=self.step_count, chunks=self.chunk_index)
             self.vla_string = None
             self.policy.reset()

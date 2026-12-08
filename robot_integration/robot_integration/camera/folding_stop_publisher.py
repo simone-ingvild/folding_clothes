@@ -26,6 +26,8 @@ UNFOLDED_REFERENCE_PATH = (
 RGB_TOPIC = "/camera/camera/color/image_raw"
 STATUS_TOPIC = "/folding/folding_status"
 MIN_GARMENT_PIXELS = 100
+CYAN_UNDERLINE_ITALIC = '\033[3;4;96m'  # kursiv + understreget lys cyan
+RESET = '\033[0m'
 
 
 def detect_garment(yolo, image):
@@ -183,6 +185,11 @@ class FoldingStopPublisher(Node):
                 status = "STOP_CANDIDATE"
 
             self.publish_status(status)
+            self.get_logger().info(
+                f"{CYAN_UNDERLINE_ITALIC}Shirt area_ratio={area_ratio:.3f} "
+                f"(stop <= {self.stop_condition.max_area_ratio}){RESET}",
+                throttle_duration_sec=1.0,
+            )
             # self.get_logger().info(
             #     f"Folding status: {status}; "
             #     f"area_ratio={area_ratio:.3f}; "
