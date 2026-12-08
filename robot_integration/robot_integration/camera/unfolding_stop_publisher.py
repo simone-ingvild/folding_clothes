@@ -16,7 +16,7 @@ from robot_integration.camera.unfolding_stop_condition import UnfoldingStopCondi
 
 CAMERA_DIR = Path(__file__).resolve().parent
 YOLO_PATH = CAMERA_DIR / "best.pt"
-TABLE_DEPTH_PATH = CAMERA_DIR / "stopping_test" / "13_empty_table_depth.png"
+TABLE_DEPTH_PATH = CAMERA_DIR / "stopping_test" / "empty_table1_depth.png"
 
 RGB_TOPIC = "/camera/camera/color/image_raw"
 DEPTH_TOPIC = "/camera/camera/aligned_depth_to_color/image_raw"

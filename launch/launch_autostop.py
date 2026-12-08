@@ -32,11 +32,7 @@ def generate_launch_description():
                 ])
             ]),
             launch_arguments={
-                'align_depth.enable': 'true',  # LPAP bruger /camera/camera/aligned_depth_to_color/image_raw
-                'rgb_camera.color_profile': '640x480x30',   # matcher tom-bord reference og træningsdata
-                'depth_module.depth_profile': '640x480x30',
-                'depth_module.infra_profile': '640x480x30',
-                }.items()
+                'align_depth.enable': 'true',}.items()
         ),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([
@@ -74,7 +70,7 @@ def generate_launch_description():
             executable='vla_wrapper',
             name='vla_wrapper'
         ),
-        # Unfolding: YOLO + LPAP, publicerer unfolding_status og garment_measurements
+       # Unfolding: YOLO + LPAP, publicerer unfolding_status og garment_measurements
         Node(package='robot_integration',
              executable = 'folding_stop_publisher',
              name='folding_stop_publisher',

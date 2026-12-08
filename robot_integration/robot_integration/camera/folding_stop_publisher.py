@@ -20,7 +20,7 @@ UNFOLDED_REFERENCE_PATH = (
     CAMERA_DIR
     / "folding_stopping_test"
     / "images"
-    / "capture_fold_1.png"
+    / "capture_unfold_1.png"
 )
 
 RGB_TOPIC = "/camera/camera/color/image_raw"
