@@ -292,7 +292,7 @@ class VLAWrapper(Node):
         else:
             tokenizer_name = self.policy.config.vlm_model_name
         preprocessor_overrides["tokenizer_processor"] = {"tokenizer_name": tokenizer_name}
-        self.get_logger().info(f"Loading tokenizer from: {tokenizer_name}")
+        self.get_logger().info(f"{MAGENTA_BLINK}Loading tokenizer from: {tokenizer_name}{RESET}")
         self.preprocess, self.postprocess = make_pre_post_processors(self.policy.config, self.model_id,
                                                            preprocessor_overrides=preprocessor_overrides,
         )
