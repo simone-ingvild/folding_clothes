@@ -1,0 +1,40 @@
+---
+config:
+  layout: dagre
+  look: classic
+  theme: default
+  flowchart:
+    rankSpacing: 35
+    nodeSpacing: 30
+    padding: 8
+    wrappingWidth: 400
+    minNodeWidth: 0
+---
+flowchart TB
+    A["RGB-D Camera"]
+    U["Task prompt<br/><i>straighten / fold</i>"]
+    A -- "RGB-D" --> B["Perception<br/><i>YOLO11n segmentation</i>"]
+    B --> S{"Done?"}
+    S -- "Yes" --> D["Stop"]
+    S -- "No" --> V["SmolVLA pipeline"]
+    A -.-> V
+    U --> V
+    U ~~~ B
+    V -- "joint trajectory" --> R["MoveIt → UR5e"]
+    V -- "gripper width" --> G["2FG7 gripper"]
+    R -. "joint states" .-> V
+
+    U:::purple
+    A:::purple
+    B:::yellow
+    S:::orange
+    D:::pink
+    V:::green
+    R:::blue
+    G:::blue
+    classDef purple fill:#E1D5E7,stroke:#9673A6,color:#000
+    classDef green fill:#D5E8D4,stroke:#82B366,color:#000
+    classDef orange fill:#FFE6CC,stroke:#D79B00,color:#000
+    classDef yellow fill:#FFF2CC,stroke:#D6B656,color:#000
+    classDef blue fill:#DAE8FC,stroke:#6C8EBF,color:#000
+    classDef pink fill:#F8CECC,stroke:#B85450,color:#000
