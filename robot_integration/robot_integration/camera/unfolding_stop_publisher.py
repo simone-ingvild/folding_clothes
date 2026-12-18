@@ -172,7 +172,7 @@ class UnfoldingStopPublisher(Node):
                 f"(stop < {condition.solidity_threshold}), "
                 f"height_spread={details[1]:.1f} mm "
                 f"(stop < {condition.height_spread_threshold_mm}){RESET}",
-                throttle_duration_sec=1.0,
+                throttle_duration_sec=5.0,
             )
             #self.get_logger().info(
             #     f"Unfolding status: {status}; "

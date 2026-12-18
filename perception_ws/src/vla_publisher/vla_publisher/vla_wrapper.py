@@ -42,10 +42,12 @@ from vla_publisher.chunk_logger import ChunkLogger
 # Log hver prompt til ~/vla_logs (eller -p log_dir:=...) til analyse bagefter.
 # False = ingen filer, ingen ekstra subscriptions, robotten styres præcis som uden log.
 CHUNK_LOGGER = False
-LOGGING_STOP_CONDITION = True  
+LOGGING_STOP_CONDITION = False 
 
 # Checkpoint som wrapperen kører (pretrained_model-mappen fra træningen)
-MODEL = "/home/charlotte/folding_clothes/Models/lerobot_dataset_ufold_fold_5x10_model_new_task/checkpoints/004000/pretrained_model"
+# MODEL  = "/home/charlotte/folding_clothes/Models/lerobot_dataset_5x10_model/checkpoints/003000/pretrained_model" # Fold 3000
+MODEL = "/home/charlotte/folding_clothes/Models/lerobot_dataset_ufold_fold_5x10_model_new_task/checkpoints/004000/pretrained_model" # Hybrid 4000
+# MODEL = "/home/charlotte/folding_clothes/Models/lerobot_dataset_ufold_straighten_model/checkpoints/005000/pretrained_model"
 
 DEPTH_MIN_MM = 400
 DEPTH_MAX_MM = 1400
@@ -68,8 +70,9 @@ START_POSE = [
     -1.9065937995910645,
     -1.3551485550454636,
     1.5282740592956543,
-    0.30279341340065
-  ]# "shirt1"
+    0.30279341340065 
+  ]# "shirt1" for all folding test
+
 ROBOT_AWAY_POSE =  [
     -0.8620188871966761,
     -1.4894491744092484,
@@ -472,6 +475,7 @@ class VLAWrapper(Node):
         if self.pending_away and self.robot_ready and not self.gripper_rpc.twofg_get_all_variables(0)['busy']:
             self.pending_away = False
             self.go_to_start(ROBOT_AWAY_POSE)
+            time.sleep(2) # Vent 2 sekunder før du fortsætter
             return
 
         if self.vla_string is None:
@@ -491,7 +495,7 @@ class VLAWrapper(Node):
             if LOGGING_STOP_CONDITION:
                 self.get_logger().info(f'{BLUE}Folding status: {self.folding_status}{RESET}')
 
-        if self.step_count >= MAX_STEPS or done:
+        if self.step_count >= MAX_STEPS or done or ((time.monotonic() - self.prompt_time) > 200):
             self.get_logger().info(f'{YELLOW}Max steps {MAX_STEPS} reached or task done: {task}, kør til hjem '
                                    f'done={done} unfolding={unfolding} whole_folding={whole_folding}{RESET}')
             self.pending_gripper = None

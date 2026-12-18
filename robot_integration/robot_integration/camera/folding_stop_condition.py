@@ -14,7 +14,7 @@ class FoldStopCondition:
         self,
         max_area_ratio=0.65,
         min_rectangularity=0.75,
-        required_stable_frames=5,
+        required_stable_frames=10,
     ):
         if not math.isfinite(max_area_ratio) or max_area_ratio <= 0.0:
             raise ValueError("max_area_ratio must be finite and > 0")

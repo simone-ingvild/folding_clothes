@@ -68,10 +68,11 @@ TASK_MAP = {
     "tur": "turn the shirt over",
     "tur_r": "turn the shirt over",
     "tur_l": "turn the shirt over",
-    "fold_r": "fold",
+    "fold_r": "fold the shirt right",
     "fold_l": "fold the shirt left",
     "ufold_r": "straighten",
     "ufold_l": "unfold the shirt left",
+    "fold": "fold",
 }
 
 def infer_task(episode_name: str) -> str:
