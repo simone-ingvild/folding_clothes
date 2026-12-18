@@ -5,13 +5,16 @@ A robotics project investigating autonomous T-shirt unfolding and folding using 
 
 ## Project Overview
 
-Manipulating clothing is challenging for robotic systems because fabric is deformable and can assume a wide range of configurations. This complicates visual perception, grasp selection, motion planning, and the execution of reliable folding operations.
+Clothing manipulation remains a challenging problem in robotics due to the deformable nature of fabric. Unlike rigid objects, garments can take on many different configurations, making perception, grasp selection, manipulation, and folding difficult to generalize.
 
-This project investigates autonomous T-shirt unfolding and folding using a Universal Robots UR5e robotic arm, an OnRobot 2FG7 gripper, and an Intel RealSense D415 RGB-D camera.
+This project aims to develop a system capable of unfolding and folding T-shirts using a Universal Robots UR5e robotic arm equipped with an OnRobot 2FG7 gripper and an Intel RealSense D415 RGB-D camera.
 
-The proposed system combines computer vision for garment segmentation, learning-based grasp-point prediction, and robotic manipulation. It also explores vision-language-action (VLA) models and conventional motion-planning methods for controlling the robot.
+The project investigates two complementary approaches:
 
-The objective is to develop an integrated system capable of transforming a crumpled T-shirt into a folded configuration using a single robotic arm.
+- **Perception-based unfolding:** YOLO garment segmentation, LPAP grasp-point prediction, depth-based 3D localization, and an unfolding stop condition.
+- **Learning-based manipulation:** Exploration of vision-language-action (VLA) models, alongside MoveIt-based robot control and waypoint-based folding.
+
+The long-term objective is to integrate perception, manipulation, and robot control into an autonomous single-arm folding system.
 
 ## Hardware and Software
 
@@ -189,7 +192,7 @@ python3 robot_integration/robot_integration/camera/offline_camera_publisher.py \
 
 This replays the selected RGB-D image pair and publishes synthetic camera calibration for offline software testing.
 
-**Terminal 2 — YOLO, LPAP, and RGB-D grasp selection**
+**Terminal 2 — YOLO and LPAP**
 
 From the repository root:
 
@@ -240,6 +243,19 @@ The robot-frame topic `/folding/grasp_point` requires a valid TF2 transformation
 | `/folding/grasp_point_camera` | `geometry_msgs/PointStamped` | Camera-frame 3D grasp point |
 | `/folding/grasp_point` | `geometry_msgs/PointStamped` | Robot-frame 3D grasp point |
 
+## Testing and Validation
+
+Offline testing has covered:
+
+- RGB-D image replay and ROS 2 message publication.
+- YOLO and LPAP inference on recorded garment images.
+- Unfolding stop-condition behavior across five garment configurations.
+- Pixel-to-3D projection using synthetic camera parameters.
+- RGB/depth timestamp matching.
+- Depth-range validation and rejection of invalid measurements.
+- Pending grasp expiration and handling of unavailable TF2 transforms.
+
+These tests establish the operation of individual perception components under offline conditions. They do not demonstrate successful physical grasping, unfolding, or folding.
 ### Perception Interface for VLA and Robot Control
 
 The following ROS 2 outputs form the perception handover interface. The VLA team can subscribe to these topics without modifying the grasp-selection algorithm.
@@ -307,4 +323,5 @@ These documents describe development-specific configurations and may require ada
 
 **Current phase: Implementation, evaluation, and integration.**
 
+The offline perception pipeline is operational. Ongoing work focuses on grasp-point evaluation, VLA and robot-control development, physical calibration, and integrating the individual components into a functioning autonomous folding system.
 The original LPAP perception pipeline and unfolding stop condition have been tested with live camera input. Weighted RGB-D grasp selection has been evaluated and integrated into the publisher, with live validation of that updated path remaining. Ongoing work includes physical calibration and integration with VLA and robot control to enable autonomous unfolding and folding.

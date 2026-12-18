@@ -1,9 +1,102 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# ROS 2 / colcon
 build/
 install/
 log/
-__pycache__/
-*.pyc
-build/
-install/
-log/
-__pycache__/
+
+# Images and camera captures
+*.jpg
+*.jpeg
+*.png
+*.bmp
+*.tif
+*.tiff
+*.webp
+
+# Model weights and experiment artifacts
+*.pt
+*.pth
+*.onnx
+*.ckpt
+*.safetensors
+*.h5
+*.pkl
+*.pickle
+
+# Numeric data and archives
+*.npy
+*.npz
+*.csv
+*.zip
+*.tar
+*.tar.gz
+*.7z
+
+# Generated experiment output
+runs/
+results/
+wandb/
+mlruns/
+
+# Local-only project data
+dataset/
+lerobot_dataset/
+lerobot_dataset_aug/
+lerobot_dataset_mouse/
+lerobot_dataset_right_arm/
+Models/
+tshirt_dataset/
+empty_surface_reference/
+depth_analysis/
+test_frames/
+episodes/
+episodes_cropped/
+episodes_right_sleeve/
+lerobot_dataset_*_model/
+lerobot_dataset_*_output/
+
+# Local IDE and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+
+# Godot
+
+# Godot 4.2+ specific ignores
+~*.dll
+
+# Godot 4+ specific ignores
+.godot/
+.nomedia
+
+# Godot-specific ignores
+.import/
+export.cfg
+export_credentials.cfg
+*.tmp
+
+# Imported translations (automatically generated from CSV files)
+*.translation
+
+# Mono-specific ignores
+.mono/
+data_*/
+mono_crash.*.json
+
+# Export outputs
+*.exe
+# Uncomment if your project does not version PCK files as runtime dependencies.
+# *.pck
+# Rapportfigurer gemmes kun lokalt
+report_figures/

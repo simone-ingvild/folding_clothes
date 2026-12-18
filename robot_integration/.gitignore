@@ -1,0 +1,3 @@
+
+# Local LPAP model weights
+robot_integration/camera/lpap_model/*.pth

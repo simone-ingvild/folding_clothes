@@ -1,0 +1,526 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+% The preceding line is only needed to identify funding in the first footnote. If that is unneeded, please comment it out.
+
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=20mm]{geometry}
+\usepackage{subfiles}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+\usepackage[sorting=none]{biblatex}
+\addbibresource{sources.bib}
+\usepackage{subcaption}
+\usepackage{todonotes}
+
+\usepackage{float}
+\usepackage{cuted}
+\usepackage{capt-of} % Required to get captions working inside a strip
+\usepackage{ragged2e}
+\usepackage{graphicx}  % Insert figures (PDF, PNG)
+\usepackage{booktabs}  % Professional tables with \toprule, \midrule, \bottomrule
+\usepackage{float}     % Allows [H] for exact figure/table placement
+\usepackage{caption}   % Customize figure and table captions
+\usepackage{subcaption} % Multiple subfigures (a), (b)
+\usepackage{tabularx}  % Tables that automatically fit page width
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\begin{document}
+
+\title{FAVN: Folding T-Shirts with a Small Vision-Language-Action Model}
+
+\author{\IEEEauthorblockN{Andreas S. From}
+\IEEEauthorblockA{anfro25@student.sdu.dk}
+\and
+\IEEEauthorblockN{Charlotte S. Larsen }
+\IEEEauthorblockA{chnur18@student.sdu.dk}
+\and
+\IEEEauthorblockN{Rikke Aa. Boysen}
+\IEEEauthorblockA{riboy22@student.sdu.dk}
+\and
+\IEEEauthorblockN{Simone I. Lebech}
+\IEEEauthorblockA{sileb18@student.sdu.dk}
+}
+
+\maketitle
+
+\begin{abstract}
+\label{Abstract}
+Automating garment folding presents challenges due to the deformable nature of fabrics and variations in garment configurations. This project investigates the autonomous unfolding and folding of T-shirts using a single robotic arm. The approach uses a Vision-Language-Action (VLA) model for both unfolding and folding. The unfolding pipeline is based a VLA model trained on unfolding tasks assisted by a YOLO-based garment segmentation and depth information for stopping condition. Garment segmentation properties and depth variation are used to determine when the T-shirt is sufficiently unfolded or folded. SmolVLA is fine-tuned using task-specific demonstrations collected through teleoperation. The system is implemented using a UR5e robot equipped with an OnRobot 2FG7 gripper and an Intel RealSense camera. ROS 2 and MoveIt are used for communication and motion planning. For folding validation a test array of 5 t-shirt positions for 5 trails each, were evaluated for both a hybrid model trained on both folding and unfolding as well as a model trained only on folding tasks, resulting in an average completion percentage of 60\% and 49\%. Unfolding did not reach a sufficient level of completeness to be sufficiently tested.
+
+%The approach combines an RGB-D perception pipeline for unfolding with a Vision-Language-Action (VLA) model for folding. The unfolding pipeline is based on LP$_0$AP$_1$, extended with YOLO-based garment segmentation, geometric scoring, and depth information to refine grasp-point selection. Garment solidity and depth variation are used to determine when the T-shirt is sufficiently unfolded.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Robotic Garment Manipulation, Garment Unfolding, Garment Folding, RGB-D Perception, Vision-Language-Action Models
+\end{IEEEkeywords}
+
+\subsection{Description of the Industrial Challenge}
+\label{Description of the Industrial Challenge}
+The manipulation of deformable objects presents a significant challenge in robotics due to their changing shapes and configurations. Unlike rigid objects, garments can fold, wrinkle, and deform during manipulation, making their state difficult to predict and control \cite{mckennaa2026perspectiveopenchallengesdeformable}.
+
+Garment folding remains a largely manual and repetitive task, with potential for automation in both domestic and commercial environments. Automating this process requires a robotic system to identify suitable grasp points, unfold the garment into a sufficiently flat configuration, and execute a folding sequence. Variations in garment geometry, material properties, and initial configurations further complicate these tasks \cite{xue2023unifoldingsampleefficientscalablegeneralizable}.
+
+This project addresses the challenge of transforming an initially crumpled T-shirt into a predefined folded configuration using a single robotic arm. Compared to dual-arm systems, single-arm manipulation limits the ability to simultaneously grasp and tension multiple points of the garment, introducing additional constraints on the unfolding and folding process \cite{hoque2022learningfoldrealgarments}. The project therefore investigates how perception-based grasp-point selection and learning-based manipulation can be combined to perform unfolding and folding within a single robotic system.
+
+
+\section{State of the Art}
+\label{State of the art}
+Automating garment handling has potential applications in both industrial and domestic environments. Although folding is a relatively simple task for humans, the deformable nature of fabrics presents challenges for robotic manipulation. Non-rigid deformation, complex fabric interactions, and self-occlusion make garment states difficult to estimate and control \cite{hoque2022learningfoldrealgarments,7589002}. Garment handling systems commonly involve multiple manipulation stages, including sorting, unfolding, flattening, and sequential folding \cite{7439520,hoque2022learningfoldrealgarments,xue2023unifoldingsampleefficientscalablegeneralizable}.
+
+Robotic garment unfolding is an important preparation step for folding, requiring crumpled garments to be transformed into sufficiently flat configurations. Early approaches relied on geometric reasoning, depth-based perception, and repeated grasping to identify garment features and reduce wrinkles \cite{Doumanoglou6906974,Sundoi:10.5772/62513}. However, these methods often require multiple perception cycles and can struggle with severe occlusion. More recent approaches incorporate RGB-D segmentation, wrinkle detection, and semantic keypoint representations to improve grasp-point selection across different garment configurations \cite{zhu2023clothesgraspingunfoldingbased,herrera2026syntheticdatagenerationvisionbased,deng2025generalpurposeclothesmanipulationsemantic}.
+
+Some unfolding methods use dynamic manipulation, such as flinging, shaking, or rotational movements, to exploit inertia and reduce the number of manipulation actions \cite{chen2022,zhang2026rotateitfastreliablesinglearm}. Other approaches investigate complete single-arm manipulation pipelines, combining unfolding and folding through learning-based or analytical methods \cite{hoque2022learningfoldrealgarments,SHEHAWY2023104506}. Despite these developments, reliable unfolding remains challenging due to occluded grasp regions, variations in garment geometry, and the relationship between grasp-point selection and subsequent manipulation actions \cite{zhu2023clothesgraspingunfoldingbased,herrera2026syntheticdatagenerationvisionbased,chen2022,zhang2026rotateitfastreliablesinglearm}.
+
+Early garment perception approaches relied on sparse 2D keypoints and bounding boxes to estimate garment configurations. However, these representations can be insufficient when garments are heavily crumpled or partially occluded \cite{hoque2022learningfoldrealgarments,ge2019deepfashion2versatilebenchmarkdetection,xue2023unifoldingsampleefficientscalablegeneralizable}. More recent approaches use dense 2D segmentation or 3D geometric representations to provide additional information about garment shape \cite{ge2019deepfashion2versatilebenchmarkdetection,xue2023unifoldingsampleefficientscalablegeneralizable}.
+
+Datasets such as DeepFashion2 \cite{ge2019deepfashion2versatilebenchmarkdetection} have supported the development of 2D garment perception methods, including architectures such as Match R-CNN. However, RGB-based perception remains sensitive to variations in fabric colour, patterns, and illumination \cite{7589002,SHEHAWY2023104506}. Depth-based approaches provide additional geometric information that can support garment manipulation. For example, the UFONet network used in the UniFolding project,\cite{xue2023unifoldingsampleefficientscalablegeneralizable} maps masked 3D partial point clouds to manipulation actions using a ResUNet3D-Transformer architecture. This allows the model to use garment geometry directly, although its performance depends on the quality of the depth observations.
+
+Single-arm garment folding can be performed using mechanical assistance or direct gripper manipulation \cite{7589002,honnold2018robotic,kim2024openvlaopensourcevisionlanguageactionmodel}. Tool-assisted systems use physical fixtures to guide fabric movement and reduce the complexity of manipulation. For example, Honnold \cite{honnold2018robotic} introduced a bar-folding system that uses a mechanical fixture to perform folding operations. The approach combines geometric reasoning and search-based planning to generate folding sequences without requiring continuous visual tracking.
+
+In contrast, direct single-arm manipulation relies on the robot gripper to grasp and reposition the fabric. This requires suitable grasp-point selection and controlled movements to prevent slipping and unintended deformation. While mechanical fixtures can simplify folding under structured conditions, perception-based approaches provide greater flexibility when handling garments with different configurations. Methods such as UFONet \cite{xue2023unifoldingsampleefficientscalablegeneralizable} use geometric observations to predict manipulation actions, while learning-based policies such as OpenVLA \cite{kim2024openvlaopensourcevisionlanguageactionmodel} investigate more general robotic manipulation.
+
+Recent research has investigated Vision-Language-Action (VLA) models that combine visual observations, language instructions, and robot states to predict manipulation actions. OpenVLA \cite{kim2024openvlaopensourcevisionlanguageactionmodel} is an open-source model trained on large-scale robotic manipulation datasets. Such models provide an alternative to task-specific controllers by allowing manipulation actions to be conditioned on visual observations and natural-language instructions. However, their computational requirements and inference speed can limit their application to tasks requiring fast or dynamic movements.
+
+SmolVLA \cite{shukor2025smolvlavisionlanguageactionmodelaffordable} addresses some of the computational limitations of larger VLA models through a more compact architecture designed for efficient robotic manipulation. Its relatively low computational requirements make it suitable for investigating VLA-based manipulation in robotic systems with limited computational resources.
+
+Despite these developments, several challenges remain in robotic garment manipulation. Simulating fabric behaviour is difficult due to complex interactions involving friction, self-collision, and deformation, which can limit the transfer of learned policies to physical robots \cite{hoque2022learningfoldrealgarments,SHEHAWY2023104506}. Learning-based approaches may therefore require additional training or adaptation using physical demonstrations. Furthermore, variations in garment geometry, material properties, and initial configurations complicate grasp-point selection and the execution of consistent folding sequences \cite{hoque2022learningfoldrealgarments,xue2023unifoldingsampleefficientscalablegeneralizable}. Although VLA models provide a more flexible approach to robotic manipulation, their application to deformable objects still requires reliable perception and task-specific adaptation.
+
+These challenges motivate the investigation of a VLA model for unfolding and folding. The proposed system uses RGB-D observations to support garment manipulation while separating the unfolding and folding tasks into dedicated pipelines.
+
+\section{Approach}
+\label{Approach}
+In this project generative artificial intelligence has been used to help in the developing of code in areas such as; help fixing errors, diagnose potential pitfalls and creating boiler plate functions or ROS2 nodes. \cite{anthropic_claude_code} \cite{google_antigravity} \cite{openai_chatgpt}
+
+\subsection{Physical Workspace}
+\label{Physical Workspace}
+The experimental workspace consists of a UR5e robotic arm equipped with an OnRobot 2FG7 gripper, an Intel RealSense camera, and a working table, as shown in \cref{fig:Workspace}.
+
+A foam mattress ($600 \times 800$ mm) was placed on the working table to increase friction, facilitate garment grasping, and reduce the risk of gripper collision. The Intel RealSense camera was mounted approximately 112.5 cm above the table, providing an overhead view of the workspace. The UR5e was positioned at the right corner of the table, as viewed from the camera.
+%1125 = 5cm pr square
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{figures/side.jpg}
+    \caption{Physical workspace showing the UR5e robot, OnRobot 2FG7 gripper, Intel RealSense camera, and working surface.}
+    \label{fig:Workspace}
+\end{figure}
+
+\subsection{Garment Manipulation Strategy}
+Garment manipulation is divided into two tasks: unfolding and folding, for which preliminary manipulation strategies were investigated.
+
+\subsubsection{Unfolding}
+\label{Unfolding}
+The unfolding module aims to transform crumpled or partially folded T-shirts into sufficiently flat configurations for subsequent folding.
+
+Initial unfolding investigations focused on identifying suitable garment grasp points using background masking, geometric scoring, and depth information. However, this approach was not integrated into the final garment manipulation pipeline. Instead, a learning-based approach using a VLA model was adopted, as described in \cref{Vision-Language-Action}.
+
+\subsubsection{Folding}
+\label{Folding}
+Initial folding trials used predefined robot waypoints to manipulate a T-shirt directly. Although the sequence successfully produced a folded garment, direct single-arm manipulation provides limited control over fabric tension and fold geometry \cite{hoque2022learningfoldrealgarments}.
+
+A predefined folding sequence was developed to improve repeatability and provide a structured task for the learning-based approach. The sequence involves folding one sleeve over the other, aligning one corner of the T-shirt with the opposite corner, and folding the bottom half of the T-shirt upward. If necessary, the T-shirt is subsequently flattened by pressing it against the working surface.
+
+\subsection{Vision-Language-Action}
+\label{Vision-Language-Action}
+In addition to the unfolding and folding approaches, a VLA pipeline was implemented for robotic garment manipulation. This section describes the model selection, model architecture, data collection, and training.
+
+\subsubsection{Model Selection and Purpose}
+\label{Model Selection and Purpose}
+SmolVLA was selected due to its relatively small model size (450 M parameters) and computational efficiency, allowing it to run on a single GPU \cite{shukor2025smolvlavisionlanguageactionmodelaffordable}.
+
+Alternative LeRobot models, such as $\pi_{0.5}$, were considered. However, $\pi_{0.5}$ has approximately
+4 billion parameters and requires longer inference (0.17\,s vs. 0.08\,s per action chunk) and training
+times (10.6\,h vs. 2.7\,h) than SmolVLA on the same hardware, despite achieving higher success rates,
+particularly with fewer demonstrations \cite{cowling2026from12to200}.
+
+SmolVLA was implemented using the LeRobot framework \cite{cadene2026lerobot} and integrated with ROS 2 \cite{ros2lyrical2026} to communicate with the robot control system.
+
+\subsubsection{Model Architecture}
+SmolVLA consists of a pretrained vision-language model (VLM), SmolVLM2, which connects words and images, and an action expert, which generates the actions for the robot, as shown in \cref{fig:SmolVLAarc} .The SmolVLA model uses encoders to transform the images, robot state and task prompt into tokens, which are then processed with self-attention. The predicted action chunk then passes a safety check before it is sent to the MoveIt controller \cite{shukor2025smolvlavisionlanguageactionmodelaffordable}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1.005\linewidth]{figures/SmolVLA arc (5).pdf}
+    \caption{The SmolVLA model simplified}
+    \label{fig:SmolVLAarc}
+\end{figure}
+% https://drive.google.com/file/d/1cWKspWjzp_E7xIMwHgFoK2-4bgdCKWW7/view?usp=sharing
+
+Both the RGB and the depth image are encoded into 64 visual tokens each, the prompt is tokenized into text tokens, and the robot state is projected to a single token. These tokens are processed by the first half of the layers of the VLM, which is evaluated once per prediction.
+The action expert predicts a chunk of actions, one for each future time step. Model layers alternate between cross-attention and self-attention. Cross attention action tokens attend to the VLM features to ground the actions in the perception and the prompt. Causal self-attention attends to the preceding action tokens in the chunk, resulting in smoother action chunks.
+
+The actions are generated using flow matching. During training, a demonstrated action chunk $\mathbf{A}_t$ is mixed with Gaussian noise $\epsilon \sim \mathcal{N}(0, \mathbf{I})$, giving the noisy actions $\mathbf{A}_t^\tau = \tau \mathbf{A}_t + (1-\tau)\epsilon$, where $\tau$ is sampled from a Beta distribution. The action expert $\mathbf{v}_\theta$ is trained to predict the vector field $\mathbf{u}(\mathbf{A}_t^\tau \mid \mathbf{A}_t) = \epsilon - \mathbf{A}_t$ from the noisy actions and the VLM features $\mathbf{o}_t$ \cite{shukor2025smolvlavisionlanguageactionmodelaffordable}:
+\begin{equation}
+\mathcal{L}^\tau(\theta) = \mathbb{E}\left[\left\lVert \mathbf{v}_\theta(\mathbf{A}_t^\tau, \mathbf{o}_t) - \mathbf{u}(\mathbf{A}_t^\tau \mid \mathbf{A}_t) \right\rVert^2\right].
+\end{equation}
+In this project, the generation of the action chunk is started from zero instead of random noise, as described in \cref{Action Prediction and ROS 2 Integration}. Finally, the generated actions are converted back from the normalised space to joint angles in radians and a gripper width in millimetres.
+
+The fine-tuning was done on the action expert while the VLM was kept frozen. For that reason, the model relies on the visual and language features obtained from pretraining, while the action expert was adapted for garment manipulation.
+
+\subsubsection{Data Collection}
+\label{Data Collection}
+To collect a task-specific dataset, demonstrations were recorded through teleoperation using
+a 3Dconnexion SpaceMouse Compact \cite{proshop_spacemouse}. The operator initially performed individual garment manipulation actions before progressing to complete folding sequences. Gripper states, joint states, depth images, and RGB images were recorded using ROS 2 bags in MCAP format. The recordings were cropped to retain
+relevant robot movements and converted into the LeRobot dataset format.
+
+A total of 174 demonstrations were recorded, and 124 were used for pretraining. SmolVLA recommendations were followed with 50 demonstrations each task across five initial configurations, with ten repetitions per configuration \cite{huggingface_smolvla}.
+
+To ensure repeatable starting configurations, the initial robot joint positions and T-shirt images were recorded. The \texttt{goto\_start} script restored the robot's starting position, while an onion-skin overlay of the reference and current camera images allowed the operator to manually recreate the initial T-shirt configuration (see \cref{app:onion_skin}).
+
+\subsubsection{Training}
+\label{Training}
+The model was fine-tuned using the LeRobot framework and the garment manipulation dataset described in \cref{Data Collection}. Fine-tuning was performed by adapting the pretrained model to the task-specific garment manipulation demonstrations, rather than training a new model from scratch.
+
+Image augmentation was applied during training to account for variations in visual observations. In addition to the standard LeRobot transformations, random erasing and Gaussian noise were used to introduce artificial occlusions and pixel-level noise.
+
+Training was configured with a batch size of 64 and a maximum of 20,000 optimization steps. Training metrics were logged every 200 steps, while validation was performed every 1,000 steps using 5\% of the dataset episodes. Checkpoints were saved at the same interval and ranked by validation loss when available. The three best-performing checkpoints and the most recent checkpoint were retained.
+
+Early stopping was applied based on training loss, terminating training if no improvement greater than 0.0005 was observed over ten consecutive logging intervals.
+
+Training was performed in two stages. Initially, the pretrained checkpoint \texttt{lerobot/smolvla\_base}
+was pre-trained on 92 folding and 32 unfolding demonstrations with unique robot and T-shirt starting
+positions. The resulting checkpoint was subsequently fine-tuned into three model variants: a folding model using 50 folding demonstrations, an unfolding model using 50 unfolding demonstrations, and a hybrid model using both datasets.
+
+\subsection{Garment-State Estimation}
+Garment-state estimation determines whether the unfolding or folding task has been completed using garment
+segmentation and task-specific geometric criteria.
+
+Both stopping conditions require five consecutive valid frames satisfying their respective criteria. The module
+returns \textit{STOP\_CANDIDATE} while observations accumulate and \textit{STOP} once the required count is
+reached. Unfulfilled criteria or invalid measurements reset the count and return \textit{CONTINUE} or
+\textit{INVALID}, respectively.
+
+\subsubsection{Garment Segmentation}
+Garment segmentation is performed using a YOLO11n segmentation model \cite{yolo11_ultralytics}, initialized
+with COCO-pretrained weights and fine-tuned for five epochs on the aRTF-Clothes dataset \cite{lips2024artf}.
+
+\subsubsection{Unfolding-Status Estimation}
+\label{Unfolding-Status Estimation}
+The unfolding stopping condition combines garment silhouette solidity with depth-based height variation relative to an empty-table reference. Solidity is calculated from the segmented garment mask as the ratio between the area of the largest contour and its convex hull:
+
+\begin{equation}
+\mathrm{solidity} = \frac{A_{\mathrm{contour}}}{A_{\mathrm{convex\ hull}}}.
+\end{equation}
+
+Garment height is estimated from the difference between the aligned depth image and the empty-table reference. After filtering invalid measurements, the height spread is calculated from the 95th and 5th percentiles of the relative-height distribution:
+
+\begin{equation}
+\Delta h = P_{95}(h) - P_{5}(h).
+\end{equation}
+
+A stopping candidate is identified when solidity is below 0.93 and the height spread is below 20 mm. At least 80\% of garment pixels must contain valid depth measurements, and at least 80\% of the relative-height measurements must fall within the accepted range. Value candidates for unfolding status estimation were experimentally obtained through trial and error.
+
+\subsubsection{Folding-Status Estimation}
+\label{sec:folding-status-estimation}
+
+The folding stopping condition uses the segmented garment mask to assess whether the garment has become both smaller than its fully unfolded reference and sufficiently rectangular. The area ratio is calculated by dividing the current garment-mask area by the mask area in the unfolded reference image:
+
+\begin{equation}
+r_A = \frac{A_{\mathrm{mask}}}{A_{\mathrm{reference}}}.
+\end{equation}
+
+The shape criterion is rectangularity, defined as the area of the largest contour divided by the area of its minimum-area rotated bounding rectangle. The calculated value is capped at 1:
+
+\begin{equation}
+\mathrm{rectangularity}
+= \min\left(1,\frac{A_{\mathrm{contour}}}{A_{\mathrm{minimum\ rectangle}}}\right).
+\end{equation}
+
+A folding candidate is identified when the area ratio is at most 0.65 and rectangularity is at least 0.75.
+Unlike unfolding-status estimation, the assessment relies exclusively on RGB segmentation and mask
+geometry. Masks containing fewer than 100 garment pixels or measurements outside their valid ranges are treated as invalid.
+
+\subsection{System Integration}
+The individual system components are integrated through ROS 2, enabling communication between the perception system, the VLA policy, and the robot control system. To get accurate garment-state estimation a "move-away" feature was implemented, this allowed for a not blocking view of the T-shirt.
+
+\subsubsection{Input Processing}
+\label{Input Processing}
+The VLA pipeline, as described in \cref{fig:prototype_architecture} receives RGB and depth images from the camera through ROS 2, converting
+them into PyTorch tensors with a channel-first layout ($C \times H \times W$). The robot-state observation
+combines joint positions from the \texttt{joint\_states} topic with the previously commanded gripper width, consistent with the data collection procedure.
+
+Inference is triggered by a task instruction received through \texttt{/vla\_publisher/vla\_string}, using the
+latest visual and robot-state observations. Task completion is communicated through a ROS 2 node
+implementing the folding-status estimation described in \cref{sec:folding-status-estimation}.
+
+%For the unfolding task, the LPS\_OSAPS\_1S heatmap is planned as an additional visual input to indicate candidate garment grasp locations.
+
+\subsubsection{Action Prediction and ROS 2 Integration}
+\label{Action Prediction and ROS 2 Integration}
+
+After constructing the observation, it is passed to SmolVLA to predict a robot action. SmolVLA predicts chunks of 50 actions using zero-noise sampling. Each action consists of six absolute joint angles in radians and a gripper width in millimetres.
+
+Zero-noise sampling, was used due a large amount of jerk in the robot induced by random noise. This however comes with the drawback that the robot will be deterministic limiting the robots "creativity".
+
+A safety check verifies that the initial predicted joint configuration is sufficiently close to the current robot configuration. The trajectory is truncated at gripper changes, allowing the gripper to update before a new observation is acquired and evaluated.
+
+The MoveIt-based UR5e controller subscribes to the $\texttt{/vla\_publisher/joint\_trajectory}$ topic and uses the received joint positions as a trajectory, which it executes through MoveIt to move towards the target positions determined by the VLA wrapper.
+
+\subsection{Implementation Status and Limitations}
+\label{Implementation Status and Limitations}
+
+The VLA-based manipulation and garment-state estimation components were implemented, but the complete unfolding
+and folding sequence has not been validated as an end-to-end system. The stopping conditions depend on accurate garment segmentation, while silhouette-based measurements cannot directly assess the arrangement of individual fabric layers.
+
+\section{Experimental Prototype}
+
+Through user feedback a use case was assembled and a minimal viable product was created.
+
+\subsection{Use Case}
+The proposed system aims to automate garment handling and folding in domestic environments. While washing and drying are largely automated, sorting and folding clean laundry remain manual tasks. FAVN is intended to address this by processing clean garments directly from a laundry basket, targeting high-income households seeking to reduce the time spent on household tasks.
+
+The intended product consists of a self-contained robotic appliance that retrieves, unfolds, and folds garments without requiring users to handle each item individually, as shown in \cref{fig:prototype}. Using camera-based perception, the robot identifies garments and determines suitable grasp points for manipulation. Each garment is retrieved from the basket and unfolded before the folding sequence is performed. The folded garment is then placed in an output area, and the process is repeated for the remaining garments.
+
+The system is designed to require minimal user interaction beyond loading the basket and collecting the folded garments. The intended operation therefore covers the process from a basket of clean laundry to a stack of folded clothes.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/closet.png}
+    \caption{Conceptual illustration of the fully integrated system.}
+    \label{fig:prototype}
+\end{figure}
+
+\subsection{Prototype architecture}
+% Physical setup, hardware, software, and system architecture.
+The experimental prototype consists of a UR5e collaborative robot equipped with an OnRobot 2FG7 parallel gripper. An Intel RealSense RGB-D camera is mounted above the workspace to provide visual observations of the garments. The setup is used to investigate autonomous garment unfolding and folding.
+
+The software architecture is based on ROS 2, which enables communication between the perception, manipulation, and robot control components. The SmolVLA pipeline predicts manipulation actions for garment unfolding and folding, depending on which task prompt is provided for the SmolVLA. MoveIt is used for motion planning and execution on the UR5e. The VLA controller script gets a stopping condition, which is used as a stopping condition.
+
+% The unfolding pipeline processes camera observations to identify suitable grasp points, while the SmolVLA model predicts manipulation actions for garment folding.
+
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{figures/system_overview.pdf}
+    \caption{Overview of the experimental prototype architecture, showing the perception, unfolding, VLA-based folding, and robot control components.}
+    \label{fig:prototype_architecture}
+\end{figure}
+
+
+\subsection{Experimental Procedure}
+\label{Experimental procedure}
+
+The experimental evaluation included preliminary investigations, model checkpoint selection, garment manipulation experiments, and evaluation of the stopping conditions.
+
+\subsubsection{Preliminary Experiments}
+\label{Preliminary Experiments}
+
+The grasp-point selection pipeline was evaluated offline through three experiments investigating background masking, geometric scoring, and depth information using datasets of 18 T-shirt images and 50 RGB-D images. Prediction validity and grasp-point locations were evaluated automatically, while grasp-point suitability was assessed manually.
+
+Initial demonstrations were collected using teleoperation and freedrive mode, progressing from individual subtasks to complete folding sequences. The initial wooden working surface was replaced with the foam mattress described in \cref{Physical Workspace} to reduce the risk of collision damage.
+
+
+\subsubsection{Model Checkpoint Selection}
+\label{Model Checkpoint Selection}
+
+The hybrid and folding models were evaluated at checkpoints between 1000 and 20,000 training steps. Checkpoint selection was based on validation loss and manual observation of manipulation performance.
+
+As shown in \cref{fig:validloss}, validation loss increased early during training, suggesting overfitting. The folding checkpoint at 3000 steps was selected before a substantial increase in validation loss. The unfolding checkpoint were selected at 5000 steps while the hybrid checkpoint at 4000 steps based on a local decrease in validation loss. Both selections were supported by manual observation. Further checkpoint optimisation was limited by time constraints.
+
+
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/valid_train_1.png}
+    \caption{Training and validation loss for the hybrid and folding models.}
+    \label{fig:validloss}
+\end{figure}
+
+
+\subsubsection{Unfolding Experiments}
+\label{Unfolding Experiments}
+
+The hybrid model and the unfolding model were evaluated on crumpled T-shirts in random and training-like configurations. Unfolding performance was assessed manually, with plans of conducting 25 trails with the hybrid model and 25 trails with unfolding model. Due to inconsistent performance, systematic randomised experiments were not conducted.
+
+% A total of three models were trained, a model trained on unfolding examples, a hybrid model trained on both unfolding and pure folding model as the pure folding, these models
+\subsubsection{Folding Experiments}
+\label{Folding Experiments}
+The hybrid model and the folding model were evaluated across five initial T-shirt configurations, with five repetitions per configuration, resulting in 50 trials.
+
+Folding performance was evaluated on a 0--6 point score, awarding one point for each successfully completed action: folding the right sleeve over the other, aligning the right corner of the T-shirt with the opposite corner, and folding the bottom half of the T-shirt upward.
+
+The last garment interaction time and stopping time were recorded. Each trial was limited to 200 seconds unless the stopping condition was triggered earlier.
+
+Additionally, six blinded raters evaluated images of the final garment configurations on a scale from 0 to 100. To assess whether the 0--6 point score reflected the perceived quality of the final fold, a blinded subjective evaluation was conducted with six raters. Images of the final garment configurations were presented in a randomised order without revealing the corresponding model or initial configuration.
+
+\subsubsection{Stopping-Condition Evaluation}
+\label{Stopping-Condition Evaluation}
+
+The stopping conditions were evaluated offline using 71 labelled images, including 43 without and 28 with the robot present. Accuracy, sensitivity, and specificity were calculated for both criteria. The unfolding criterion was evaluated using the RGB-only fallback for 66 images and RGB-D data for five images.
+
+Online evaluation was conducted across the 50 folding trials by comparing stopping-condition activation with successful completion of the final folding step. Premature stopping and missed detections were recorded.
+
+\section{Results}
+\label{Results}
+% \textit{Describe the outcome of your experiment. Discuss the success and failure of your experiments.}
+\subsection{Unfolding}
+\label{Unfolding_results}
+
+The unfolding - and the hybrid model were evaluated on crumpled T-shirts in random configurations and configurations resembling those in the training dataset. Both models demonstrated the ability to unfold T-shirts in configurations resembling the training data, although their performance was inconsistent. Neither model successfully unfolded T-shirts in random configurations. Consequently, a systematic randomized experiment similar to that conducted for folding was not performed.
+
+\subsection{Folding}
+\label{Folding_results}
+
+The folding performance of the folding- and hybrid model was evaluated across five initial T-shirt configurations, following the experimental procedure described in \cref{Experimental procedure}. Each model was evaluated over 25 trials, resulting in a total of 50 trials.
+
+\Cref{fig:04_score_by_formation} shows the distribution of folding scores for each configuration and model. Each configuration is a combination of the first start position for the robot and the T-shirt. Configuration F1 generally achieved the highest scores across both models, whereas F5 achieved the lowest. The hybrid model achieved a higher median score in three of the five configurations, with an overall median score of 4 compared to 3 for the folding-only model.
+
+Across the 50 trails, the full folding sequence (6/6 points) was completed only three trail (6\%), and the final fold-up step was completed partly by 12 trails (24 \%). on average, the models obtained 55\% of the available points (mean score 3.28 of 6). Performance decreased along the folding sequence with the right sleeve being grasped 62\% worth the full two points (Good grasping and placing). The bottom right corner 30\% and the final fold 24\%.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/04_score_by_formation.png}
+    \caption{Distribution of folding scores on the 0--6 point score across the five initial T-shirt configurations for both models. Boxes represent the interquartile range, horizontal lines indicate the median, and individual points represent the experimental trials.}
+    \label{fig:04_score_by_formation}
+\end{figure}
+
+Due to the ordinal nature of the folding score and the limited number of trials per configuration, non-parametric statistical tests were used. A Kruskal--Wallis test identified a statistically significant difference in folding scores across the five configurations ($H = 10.00$, $p = 0.034$, $\varepsilon^2 = 0.20$). However, pairwise Mann--Whitney U tests with Bonferroni correction did not identify any statistically significant differences between individual configurations.
+
+A Mann--Whitney U test was used to compare the overall folding performance of the two models. No statistically significant difference was found ($U = 386.5$, $p = 0.145$, $r = 0.24$).
+
+Differences in manipulation strategies and failure mechanisms were observed between the two models. The folding only model frequently performed unsuccessful grasping attempts, with the gripper positioned above the garment. The hybrid model generally initiated the folding sequence by manipulating the right sleeve but experienced difficulties completing the final folding step, exhibiting repeated grasping and releasing of the garment.
+To assess whether the 0--6 point score a blinded subjective evaluation, as described in \cref{Experimental procedure}, was conducted with six raters.
+
+As shown in \cref{fig:01_consensus}, the mean subjective rating generally increased with the point score.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/01_consensus_vs_own.png}
+    \caption{Mean subjective rating (0--100) versus the point score (0--6). Grey bars represent the range of individual ratings, while black horizontal lines indicate the median of the mean subjective ratings within each point-score category.}
+    \label{fig:01_consensus}
+\end{figure}
+
+A statistically significant positive correlation was observed between the point-scale score and the mean subjective rating (Spearman $\rho = 0.56$, 95\,\% CI 0.32--0.76, $p < 0.001$, $n = 48$). Nevertheless, substantial discrepancies between the two evaluation methods were observed in individual trials, as illustrated in \cref{fig:09_disagreements}.
+
+
+The subjective test revealed mean ratings of around 45 to 55 out of 100. The folding-only model was rated slightly higher than the hybrid model (mean 53/100 vs.\ 44/100), although this difference was not significant (Mann--Whitney $p = 0.078$). Runs in which the fold was completed when the stopping condition was triggered received a median rating of 78/100, compared with 56/100 for runs that were stopped too early. This difference was not statistically significant ($U = 68.0$, $p = 0.077$, $r = 0.51$, $n = 6$ vs.\ 15), likely because of the small number of completed folds. However, runs in which the stopping condition was triggered were rated significantly higher than runs in which it was not (median 58 vs.\ 41, $U = 438.0$, $p = 0.001$, $r = 0.54$, $n = 21$ vs.\ 27).
+
+\subsubsection{Discussion of Folding}
+
+Although the hybrid model achieved a higher overall median folding score, the statistical comparison did not provide sufficient evidence to establish superior folding performance. Similarly, while folding performance differed significantly across the initial garment configurations, the post-hoc analysis did not identify which individual configurations differed significantly.
+
+The observed differences in manipulation strategies may be related to differences in the training datasets. The unsuccessful grasping attempts observed for the folding model may be attributed to excessive grasping height, preventing contact between the gripper and the garment. In contrast, the hybrid model demonstrated difficulties progressing through the folding sequence, particularly during the final folding step. The repeated grasping and releasing behaviour may indicate difficulties in determining the subsequent manipulation action.
+
+The difficulties observed during the final folding step may also be associated with cumulative manipulation errors. As the garment undergoes successive manipulations, deviations from the intended configuration may accumulate, resulting in configurations that are less representative of the training dataset. The increasing validation loss observed during model training may further indicate limitations in the generalisation capabilities of the models.
+
+The positive correlation between the point-scale score and the subjective ratings supports the use of the point score as a measure of folding performance. However, the observed discrepancies indicate that successful completion of individual manipulation steps does not necessarily correspond to the perceived quality of the final fold. The point score primarily evaluates progression through the intended folding sequence, whereas the subjective evaluation assesses the resulting garment configuration. Consequently, the two evaluation methods provide complementary assessments of folding performance.
+
+\subsection{Stopping Condition}
+\label{Stopping_condition_results}
+
+The stopping criteria were evaluated offline as described in \cref{Experimental procedure}. As shown in \cref{tab:offline_stopping}, folding accuracy decreased from 83.7\% to 75.0\%, while unfolding accuracy decreased from 67.4\% to 21.4\% when the robot was present. With the robot present, none of the seven correctly folded garments were recognised, while all 28 garments were classified as unfolded. Of the 71 images, 66 were evaluated using the RGB-only unfolding fallback and five using RGB-D data.
+
+\begin{table}[H]
+    \centering
+    \caption{Offline evaluation of the stopping conditions
+    with and without the robot present in the camera view.}
+    \label{tab:offline_stopping}
+    \small
+    \begin{tabular}{lcc}
+        \toprule
+        \textbf{Metric} & \textbf{Without robot} & \textbf{With robot} \\
+                        & ($n=43$) & ($n=28$) \\
+        \midrule
+        Folding accuracy       & 83.7\% & 75.0\% \\
+        Folding sensitivity    & 100\%  & 0\% \\
+        Folding specificity    & 79.4\% & 100\% \\
+        Unfolding accuracy     & 67.4\% & 21.4\% \\
+        Unfolding sensitivity  & 100\%  & 100\% \\
+        Unfolding specificity  & 56.3\% & 0\% \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+During the online evaluation, the final folding step was not fully completed in 38 of the 50 trials. The stopping condition was triggered in 23 trials, of which six resulted in a completed fold. Of the remaining 27 trials in which the stopping condition was not triggered, six resulted in a completed fold. The stopping condition outcomes for both models are presented in \cref{tab:stop_outcomes_models}.
+
+
+\begin{table}[H]
+    \centering
+    \caption{Stopping condition outcomes for both models,
+    reported as counts and percentages. Fold completion
+    is defined as successful completion of the final fold-up step.}
+    \label{tab:stop_outcomes_models}
+    \small
+    \setlength{\tabcolsep}{3pt}
+    \begin{tabularx}{\columnwidth}{@{}Xccc@{}}
+        \toprule
+        \textbf{Outcome} & \textbf{Hybrid} & \textbf{Folding} & \textbf{Total} \\
+        & ($n=25$) & ($n=25$) & ($n=50$) \\
+        \midrule
+        Stopped, fold completed & 2 (8\%) & 4 (16\%) & 6 (12\%) \\
+        Stopped prematurely & 9 (36\%) & 8 (32\%) & 17 (34\%) \\
+        No stop: robot occlusion & 13 (52\%) & 8 (32\%) & 21 (42\%) \\
+        No stop: shape check failed & 1 (4\%) & 2 (8\%) & 3 (6\%) \\
+        No stop: area ratio $>0.65$ & 0 (0\%) & 3 (12\%) & 3 (6\%) \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+A chi-square test was performed to evaluate the association between folding completion and activation of the stopping condition. No statistically significant association was found ($\chi^2(1) = 0.00$, $p = 1$).
+
+In some trials, the stopping criterion was satisfied after the robot was manually removed from the camera view, despite not being satisfied during VLA execution. Premature activation of the stopping condition was also observed, resulting in partially folded garments at the termination of the folding process.
+
+\subsubsection{Discussion of Stopping Condition}
+
+The offline evaluation demonstrates a substantial reduction in detection performance when the robot is present in the camera view. Although folding accuracy remained at 75.0\%, the folding sensitivity decreased to 0\%, indicating that none of the correctly folded garments were recognised. Similarly, the unfolding sensitivity of 100\% was accompanied by a specificity of 0\%, indicating that all garments were classified as unfolded.
+
+These findings are consistent with the robot occlusion observed during the online evaluation. The successful detection of some folded garments following manual removal of the robot further suggests that occlusion interfered with the stopping condition. Missed detections may also be associated with insufficient detection sensitivity or an insufficient observation window provided by the move-away mechanism.
+
+Premature activation of the stopping condition indicates that satisfying the area-ratio criterion does not necessarily correspond to successful completion of the folding sequence. The stopping condition may therefore terminate the process before the intended garment configuration has been achieved.
+
+The absence of a statistically significant association between folding completion and activation of the stopping condition further highlights its limited reliability under the evaluated conditions. However, the offline evaluation was predominantly conducted using the RGB-only fallback, limiting the conclusions that can be drawn regarding the performance of the RGB-D unfolding criterion.
+\subsection{Timing}
+\label{Timing_results}
+
+\Cref{fig:24_timing.png} shows the distributions of the last interaction time and stopping time for both models. The hybrid model achieved a lower median last interaction time (80 s compared to 88 s) and stopping time (64 s compared to 103 s) than the folding-only model.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/24_timing.png}
+    \caption{Distributions of the last garment interaction time and stopping time for both models.}
+    \label{fig:24_timing.png}
+\end{figure}
+
+Due to the skewed timing distributions, limited sample sizes and rejection of normality by the Shapiro--Wilk test ($p < 0.05$), non-parametric statistical tests were used. The Mann--Whitney U test identified no statistically significant difference between the models for either the last interaction time ($p = 0.88$) or the stopping time ($p = 0.52$).
+
+Three last interaction times were recorded at the experimental time limit of 200 s. To assess the sensitivity of the statistical comparison to these observations, additional analyses were performed by treating the three observations as right-censored using a log-rank test ($p = 0.82$) and by excluding them from the Mann--Whitney U test ($p = 0.71$). Neither analysis changed the statistical conclusion.
+
+\subsubsection{Discussion of Timing}
+
+Although the hybrid model achieved lower median times for both timing metrics, the statistical analysis did not provide sufficient evidence to establish a difference in execution time between the models.
+
+Furthermore, shorter execution times do not necessarily indicate improved folding performance, as premature activation of the stopping condition may terminate the manipulation before the folding sequence is completed. Consequently, the timing results should be interpreted alongside folding quality and stopping condition reliability.
+
+The three observations recorded at 200 s may have been affected by the experimental time limit while the robot was still manipulating the garment. However, the additional sensitivity analyses indicate that the statistical conclusion was robust to the alternative treatment of these observations.
+
+\section{Conclusion}
+\label{Conclusion}
+
+This project investigated autonomous T-shirt unfolding and folding using a single robotic arm and a compact Vision-Language-Action model. An experimental prototype integrating SmolVLA, RGB-D perception, garment-state estimation, and ROS 2-based robot control was successfully implemented.
+
+The folding experiments demonstrated that both the hybrid and folding models could perform individual garment manipulation actions. Across 50 trials, an average of 55\% of the available folding points was achieved, while the complete folding sequence was successfully performed in only 6\% of the trials. Although the hybrid model achieved a higher median folding score and shorter median execution times, no statistically significant differences were identified between the models. Unfolding performance remained inconsistent, with neither the hybrid nor the unfolding model successfully unfolding randomly configured T-shirts.
+
+The stopping-condition evaluation identified substantial limitations associated with robot occlusion and geometric garment-state estimation, resulting in premature termination and missed detections.
+
+Overall, the results demonstrate the potential of compact VLA models for single-arm garment manipulation. However, reliable autonomous unfolding and folding were not achieved, and the complete end-to-end system remains unvalidated. Further development should focus on increasing the diversity of training demonstrations, improving model generalisation, and developing more robust garment-state estimation before the system can be considered suitable for practical domestic applications.
+
+\printbibliography[heading=bibnumbered]
+
+\section*{Individual contribution:}
+\noindent\textit{Andreas: Teleoperation and data collection, VLA training and implementation.} \newline
+\textit{Charlotte: Teleoperation and data collection, VLA training and implementation.} \newline
+\textit{Rikke: Development of the unfolding pipeline, data preprocessing and grasp-point selection.}\newline
+\textit{Simone: Development of the unfolding pipeline, system integration, business case development, financial planning and pitch deck}
+
+\subfile{Appendix}
+
+\end{document}

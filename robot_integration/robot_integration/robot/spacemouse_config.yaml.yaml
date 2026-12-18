@@ -1,0 +1,20 @@
+# spacemouse_config.yaml - Per-axis configuration
+spacemouse_teleop:
+  ros__parameters:
+    # Dead zone: ignore input below this threshold (0.0-1.0)
+    # Higher = less drift, but less responsive to small movements
+    dead_zone_translation: 0.08   # Good default for most operators
+    dead_zone_rotation: 0.12      # Rotation is more sensitive; higher DZ needed
+
+    # Scaling: how fast the robot moves per unit of SpaceMouse input
+    # Start conservative (0.1), increase as operator gains confidence
+    linear_scale_x: 0.15    # m/s - forward/backward
+    linear_scale_y: 0.15    # m/s - left/right
+    linear_scale_z: 0.10    # m/s - up/down (slower to prevent table crashes)
+    angular_scale_roll: 0.25   # rad/s
+    angular_scale_pitch: 0.25  # rad/s
+    angular_scale_yaw: 0.30    # rad/s - wrist yaw is the most-used rotation
+
+    # Smoothing: exponential moving average (0.0 = no smoothing, 0.95 = very smooth)
+    # Smoothing reduces jitter but adds latency. 0.3-0.5 is a good range.
+    smoothing_factor: 0.4

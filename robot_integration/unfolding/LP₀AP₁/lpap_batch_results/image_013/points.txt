@@ -1,0 +1,15 @@
+unfolding_status: CONTINUE
+action_generated: true
+pick_selection_method: edge-aware heatmap fallback
+crop_x0: 176
+crop_y0: 104
+crop_side: 246
+pick_model_y: 221.000
+pick_model_x: 156.000
+place_model_y: 318.850
+place_model_x: 148.443
+pick_camera_x: 296
+pick_camera_y: 274
+place_camera_x: 290
+place_camera_y: 349
+place_was_clipped_to_cardboard: False

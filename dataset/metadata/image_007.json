@@ -1,0 +1,111 @@
+{
+  "captured_utc": "2026-10-16T11:27:56.817684+00:00",
+  "rgb_timestamp_ns": 1792150077779135742,
+  "depth_timestamp_ns": 1792150077851378906,
+  "timestamp_difference_ms": 72.243,
+  "rgb_frame_id": "camera_color_optical_frame",
+  "depth_frame_id": "camera_depth_optical_frame",
+  "rgb_encoding_saved": "BGR8 PNG (standard colour image)",
+  "depth_encoding_saved": "16UC1 PNG (raw values)",
+  "depth_scale_m_per_unit": null,
+  "depth_scale_note": "Raw depth units preserved. Verify RealSense depth scale before converting to metres (often 0.001 m/unit).",
+  "depth_aligned_to_color": false,
+  "rgb_camera_info": {
+    "frame_id": "camera_color_optical_frame",
+    "width": 640,
+    "height": 480,
+    "distortion_model": "plumb_bob",
+    "D": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "K": [
+      605.9869995117188,
+      0.0,
+      309.2032165527344,
+      0.0,
+      605.3157958984375,
+      240.6232452392578,
+      0.0,
+      0.0,
+      1.0
+    ],
+    "R": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ],
+    "P": [
+      605.9869995117188,
+      0.0,
+      309.2032165527344,
+      0.0,
+      0.0,
+      605.3157958984375,
+      240.6232452392578,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0
+    ]
+  },
+  "depth_camera_info": {
+    "frame_id": "camera_depth_optical_frame",
+    "width": 640,
+    "height": 480,
+    "distortion_model": "plumb_bob",
+    "D": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "K": [
+      595.696533203125,
+      0.0,
+      318.1109619140625,
+      0.0,
+      595.696533203125,
+      247.68983459472656,
+      0.0,
+      0.0,
+      1.0
+    ],
+    "R": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ],
+    "P": [
+      595.696533203125,
+      0.0,
+      318.1109619140625,
+      0.0,
+      0.0,
+      595.696533203125,
+      247.68983459472656,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0
+    ]
+  }
+}
